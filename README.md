@@ -182,13 +182,16 @@ Once a client is connected,
 ready-made first message.
 
 **Requiring a shared secret.** Put a secret in `.secrets/lisply-secret`
-in the projects directory (beside `basalt/`, mode 600) before
-`./basalt up`, and the engines and the console answer their Lisply
-endpoints only to a client that sends it; every MCP launcher this
-deployment writes sends it, and a changed secret takes effect on the
-next request, with no restart. Without the file the endpoints are open
-as before, which is safe only while no service's port is reachable
-beyond your own machine.
+in the projects directory (beside `basalt/`) before `./basalt up`, and
+the engines and the console answer their Lisply endpoints only to a
+client that sends it; every MCP launcher this deployment writes sends
+it, and a changed secret takes effect on the next request, with no
+restart. Each `up` gives the file to the docker group at mode 640, so a
+service that runs under its own user (the proxy's) can read it through
+its group membership; a service that cannot read the secret refuses
+every request. Without the file the endpoints are open as before, which
+is safe only while no service's port is reachable beyond your own
+machine.
 
 
 ## The configuration, and the generated files

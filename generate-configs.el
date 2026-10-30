@@ -104,15 +104,6 @@ engines, which parse them as integers."
   "Where every room sees the lisply secret (the galaxy's projects dir is
 mounted at /projects in each).")
 
-(defun skewed--lisply-secret-present-p ()
-  "True when the galaxy holds a non-empty .secrets/lisply-secret: the
-projects dir is PROJECTS_DIR, else the parent of this yard."
-  (let* ((projects (or (let ((p (getenv "PROJECTS_DIR"))) (and p (> (length p) 0) p))
-                       (file-name-directory (directory-file-name skewed-gen-yard-dir))))
-         (file (expand-file-name ".secrets/lisply-secret" projects)))
-    (and (file-readable-p file)
-         (> (or (file-attribute-size (file-attributes file)) 0) 0))))
-
 (defun skewed--generate-compose-yaml (config)
   "Generate docker-compose.yml content from CONFIG."
   (let* ((defaults (skewed--get-prop config :defaults))
@@ -348,13 +339,16 @@ projects dir is PROJECTS_DIR, else the parent of this yard."
         (push (format "      - TZ=%s" (or (skewed--get-prop defaults :timezone) "${TZ:-Etc/UTC}")) lines)
         ;; The lisply doors' shared secret (2026-10-19).  When the galaxy
         ;; holds .secrets/lisply-secret, every room is told where it lies:
-        ;; a Gendl room then answers its /lisply endpoints only to a
-        ;; caller carrying it (gendl gwl/lisply-backend), and mcp-exec
-        ;; hands the same file to every wrapper.  No file, no variable --
-        ;; a named file that cannot be read keeps the doors CLOSED, so the
-        ;; variable is never emitted ahead of the secret it names.
-        (when (skewed--lisply-secret-present-p)
-          (push (format "      - GENDL_LISPLY_SECRET_FILE=%s" skewed--lisply-secret-container-path) lines))
+        ;; a Gendl or Emacs room then answers its /lisply endpoints only to
+        ;; a caller carrying it, and mcp-exec hands the same file to every
+        ;; wrapper.  The decision is the HOST's, made at every `up':
+        ;; generate-env.sh writes the path into .env only when this host's
+        ;; file is non-empty, and leaves it empty otherwise, which both
+        ;; backends read as no secret.  (Until 2026-10-28 the line was
+        ;; emitted here only when the GENERATING host had a secret, so
+        ;; the committed compose decided for every host, and minting a
+        ;; secret on one changed nothing.)
+        (push "      - GENDL_LISPLY_SECRET_FILE=${GENDL_LISPLY_SECRET_FILE:-}" lines)
 
         ;; env_file (long-form, required:false) -- lets a service read
         ;; secrets from an uncommitted per-host file without breaking
@@ -413,8 +407,9 @@ projects dir is PROJECTS_DIR, else the parent of this yard."
           (dolist (grp group-add)
             (push (format "      - \"%s\"" grp) lines)))
         
-        ;; Ulimits
-        (let ((ulimits (skewed--get-prop svc :ulimits)))
+        ;; Ulimits: the room's own, else the ship's default
+        (let ((ulimits (or (skewed--get-prop svc :ulimits)
+                           (skewed--get-prop defaults :ulimits))))
           (when ulimits
             (push "    ulimits:" lines)
             (dolist (ul ulimits)
@@ -426,6 +421,28 @@ projects dir is PROJECTS_DIR, else the parent of this yard."
                 (push (format "      %s:" resource) lines)
                 (when soft (push (format "        soft: %s" soft) lines))
                 (when hard (push (format "        hard: %s" hard) lines))))))
+
+        ;; A room that flies microVMs (the hangar, 2026-10-21): the
+        ;; host's devices it is handed, the capabilities it adds, the
+        ;; kernel knobs it turns, and the ceiling on what it may burn --
+        ;; the outer cap on every VM it raises.
+        (let ((devices (skewed--get-prop svc :devices)))
+          (when devices
+            (push "    devices:" lines)
+            (dolist (dev devices)
+              (push (format "      - \"%s\"" (if (consp dev) (format "%s:%s" (car dev) (cdr dev)) (format "%s:%s" dev dev))) lines))))
+        (let ((caps (skewed--get-prop svc :cap-add)))
+          (when caps
+            (push "    cap_add:" lines)
+            (dolist (cap caps) (push (format "      - %s" cap) lines))))
+        (let ((sysctls (skewed--get-prop svc :sysctls)))
+          (when sysctls
+            (push "    sysctls:" lines)
+            (dolist (pair sysctls) (push (format "      - %s=%s" (car pair) (cdr pair)) lines))))
+        (let ((cpus (skewed--get-prop svc :cpus)))
+          (when cpus (push (format "    cpus: %s" cpus) lines)))
+        (let ((mem (skewed--get-prop svc :mem-limit)))
+          (when mem (push (format "    mem_limit: %s" mem) lines)))
 
                 ;; Networks
         (unless network-mode
@@ -445,13 +462,18 @@ projects dir is PROJECTS_DIR, else the parent of this yard."
         ;; Healthcheck
         (when healthcheck
           (let ((endpoint (skewed--get-prop healthcheck :endpoint))
+                ;; a room with no door of its own says how it is checked: a
+                ;; shell command (the hangar touches a file every pass)
+                (command (skewed--get-prop healthcheck :command))
                 (interval (or (skewed--get-prop healthcheck :interval) "60s"))
                 (http-port (skewed--get-prop
                             (cl-find-if (lambda (p) (equal (skewed--get-prop p :name) "http")) ports)
                             :aboard)))
             (push "    healthcheck:" lines)
-            (push (format "      test: [\"CMD\", \"curl\", \"-f\", \"http://localhost:%s%s\"]"
-                          (or http-port 80) endpoint) lines)
+            (if command
+                (push (format "      test: [\"CMD-SHELL\", \"%s\"]" (replace-regexp-in-string "\"" "\\\\\"" command)) lines)
+              (push (format "      test: [\"CMD\", \"curl\", \"-f\", \"http://localhost:%s%s\"]"
+                            (or http-port 80) endpoint) lines))
             (push (format "      interval: %s" interval) lines)
             (push "      timeout: 3s" lines)
             (push "      retries: 3" lines)
@@ -477,14 +499,16 @@ projects dir is PROJECTS_DIR, else the parent of this yard."
 ;;; ============================================================================
 
 (defun skewed--lisply-secret-wrapper-args ()
-  "Wrapper flags that send the lisply secret, when the galaxy holds one.
+  "Wrapper flags that send the lisply secret.
 For the configs that start the wrapper directly inside the ready room;
 the host's configs go through mcp-exec, which adds the same flags
-itself.  The ready room's wrapper must know --admin-secret-file: put
-the secret file in place only once the room's image carries it."
-  (and (skewed--lisply-secret-present-p)
-       (list "--admin-secret-file" skewed--lisply-secret-container-path
-             "--admin-secret-header" "X-Lisply-Secret")))
+itself.  Always emitted, since these files are committed and shared by
+every host: a wrapper whose secret file is missing or empty sends no
+header (lisply-mcp server.js currentAdminSecret), which is right for a
+host with no secret.  The ready room's wrapper must know
+--admin-secret-file (readymax images since 2026-10-19 do)."
+  (list "--admin-secret-file" skewed--lisply-secret-container-path
+        "--admin-secret-header" "X-Lisply-Secret"))
 
 (defun skewed--generate-mcp-json-container (config)
   "Generate MCP config for in-container usage (claude/gemini CLI)."
@@ -639,12 +663,15 @@ filters those out and keeps only top-level [mcp_servers.NAME] tables."
           (push (format "     :http-host \"%s\"" name) lines)
           (push (format "     :http-port %s" (skewed--get-prop http-port :aboard)) lines)
           (when (skewed--get-prop http-port :galaxy)
-            (push (format "     :http-host-port %s" (skewed--get-prop http-port :galaxy)) lines)))
+            ;; the port alone: a bind address ("127.0.0.1:${X:-9098}")
+            ;; belongs in the compose ports list, not in a number the
+            ;; dashboard reads
+            (push (format "     :http-host-port %s" (skewed--host-port-only (skewed--get-prop http-port :galaxy))) lines)))
         (when swank-port
           (push (format "     :swank-host \"%s\"" name) lines)
           (push (format "     :swank-port %s" (skewed--get-prop swank-port :aboard)) lines)
           (when (skewed--get-prop swank-port :galaxy)
-            (push (format "     :swank-host-port %s" (skewed--get-prop swank-port :galaxy)) lines)))
+            (push (format "     :swank-host-port %s" (skewed--host-port-only (skewed--get-prop swank-port :galaxy))) lines)))
         (push "    )" lines)))
     
     (push "   ))" lines)
@@ -1572,11 +1599,23 @@ Examples:
                      (error "Could not read the base ship's articles: %s (this yard reads %s, no other name)"
                             skewed-gen-base-articles
                             skewed-gen-articles-filename))
-                   (skewed--filter-berthed
-                    (skewed--apply-relieves
-                     (skewed--resolve-post-requires raw base-config)
-                     base-config)
-                    base-names)))
+                   (let* ((cfg (skewed--filter-berthed
+                                (skewed--apply-relieves
+                                 (skewed--resolve-post-requires raw base-config)
+                                 base-config)
+                                base-names))
+                          (defaults (plist-get cfg :defaults))
+                          (base-ulimits (plist-get (plist-get base-config :defaults)
+                                                   :ulimits)))
+                     ;; An overlay's own rooms take the base ship's default
+                     ;; :ulimits unless the overlay states its own: a room
+                     ;; that only an overlay crews (a guild workshop, say)
+                     ;; would otherwise inherit nothing from the base file.
+                     (if (and base-ulimits (not (plist-get defaults :ulimits)))
+                         (plist-put cfg :defaults
+                                    (plist-put (copy-sequence defaults)
+                                               :ulimits base-ulimits))
+                       cfg))))
          (mcp-dir (expand-file-name "mcp/" skewed-gen-output-dir))
          (elisp-dir (expand-file-name "dot-files/emacs.d/etc/" skewed-gen-output-dir)))
     

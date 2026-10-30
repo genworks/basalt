@@ -46,6 +46,7 @@ services:
       - 'SKEWED_DASHBOARD_BANNER_TITLE=Ready when you are.'
       - 'SKEWED_DASHBOARD_FOOTER=Brought to you by 𝙶𝚎𝚗𝚠𝚘𝚛𝚔𝚜 𝙸𝚗𝚝𝚎𝚛𝚗𝚊𝚝𝚒𝚘𝚗𝚊𝚕'
       - TZ=${TZ:-Etc/UTC}
+      - GENDL_LISPLY_SECRET_FILE=${GENDL_LISPLY_SECRET_FILE:-}
     volumes:
       - type: bind
         source: ${PROJECTS_DIR}
@@ -61,6 +62,10 @@ services:
       - /tmp/.X11-unix:/tmp/.X11-unix:rw
       - ${EMACS_LOCAL_SRC:-/nonexistent}/.emacs-local:/home/emacs-user/.emacs-local:ro
       - ${EMACS_LOCAL_SRC:-/nonexistent}/.emacs-local-early:/home/emacs-user/.emacs-local-early:ro
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 1048576
     networks:
       - ship
     healthcheck:
@@ -90,12 +95,17 @@ services:
       - SWANK_PORT=4200
       - START_SWANK=true
       - TZ=${TZ:-Etc/UTC}
+      - GENDL_LISPLY_SECRET_FILE=${GENDL_LISPLY_SECRET_FILE:-}
     volumes:
       - type: bind
         source: ${PROJECTS_DIR}
         target: /projects
         bind:
           create_host_path: true
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 1048576
     networks:
       - ship
     healthcheck:
@@ -125,12 +135,17 @@ services:
       - SWANK_PORT=4210
       - START_SWANK=true
       - TZ=${TZ:-Etc/UTC}
+      - GENDL_LISPLY_SECRET_FILE=${GENDL_LISPLY_SECRET_FILE:-}
     volumes:
       - type: bind
         source: ${PROJECTS_DIR}
         target: /projects
         bind:
           create_host_path: true
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 1048576
     networks:
       - ship
     healthcheck:
@@ -155,6 +170,7 @@ services:
       - 'AUTOHEAL_INTERVAL=15'
       - 'AUTOHEAL_START_PERIOD=60'
       - TZ=${TZ:-Etc/UTC}
+      - GENDL_LISPLY_SECRET_FILE=${GENDL_LISPLY_SECRET_FILE:-}
     volumes:
       - type: bind
         source: ${PROJECTS_DIR}
@@ -162,5 +178,9 @@ services:
         bind:
           create_host_path: true
       - /var/run/docker.sock:/var/run/docker.sock
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 1048576
     networks:
       - ship

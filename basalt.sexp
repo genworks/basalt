@@ -57,7 +57,14 @@
   ;; beside an upstream one on the same host without the two networks
   ;; contending for one address pool.
   :network-ipv4-subnet "172.21.0.0/16"
-  :network-ipv6-subnet "fd00:ba5a::/80")
+  :network-ipv6-subnet "fd00:ba5a::/80"
+  ;; Open files per service, unless a service sets its own.  Docker on a
+  ;; Debian 13 host gives containers a soft limit of 2^30, and CCL (like
+  ;; CLISP and CMUCL) closes every descriptor up to it for each
+  ;; subprocess, so each run-program from a CCL engine took minutes.
+  ;; 65536 leaves plenty of sockets for a serving engine and costs CCL
+  ;; about 8 ms a subprocess.
+  :ulimits ((:resource :nofile :soft 65536 :hard 1048576)))
 
  ;; How MCP clients connect: the lisply-mcp receiver that every service
  ;; with :mcp enabled answers through.

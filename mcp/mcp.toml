@@ -10,7 +10,7 @@
 
 [mcp_servers.console]
 command = "node"
-args = ["/home/emacs-user/lisply-mcp/scripts/mcp-wrapper.js", "--server-name", "console", "--backend-host", "console", "--http-port", "7080", "--request-timeout-ms", "30000"]
+args = ["/home/emacs-user/lisply-mcp/scripts/mcp-wrapper.js", "--server-name", "console", "--backend-host", "console", "--http-port", "7080", "--request-timeout-ms", "30000", "--admin-secret-file", "/projects/.secrets/lisply-secret", "--admin-secret-header", "X-Lisply-Secret"]
 
 [mcp_servers.console.tools.console__ping_lisp]
 approval_mode = "approve"
@@ -23,7 +23,7 @@ approval_mode = "approve"
 
 [mcp_servers.engine-ccl]
 command = "node"
-args = ["/home/emacs-user/lisply-mcp/scripts/mcp-wrapper.js", "--server-name", "engine-ccl", "--backend-host", "engine-ccl", "--http-port", "9080", "--request-timeout-ms", "30000"]
+args = ["/home/emacs-user/lisply-mcp/scripts/mcp-wrapper.js", "--server-name", "engine-ccl", "--backend-host", "engine-ccl", "--http-port", "9080", "--request-timeout-ms", "30000", "--admin-secret-file", "/projects/.secrets/lisply-secret", "--admin-secret-header", "X-Lisply-Secret"]
 
 [mcp_servers.engine-ccl.tools.engine-ccl__ping_lisp]
 approval_mode = "approve"
@@ -36,7 +36,7 @@ approval_mode = "approve"
 
 [mcp_servers.engine-sbcl]
 command = "node"
-args = ["/home/emacs-user/lisply-mcp/scripts/mcp-wrapper.js", "--server-name", "engine-sbcl", "--backend-host", "engine-sbcl", "--http-port", "9090", "--request-timeout-ms", "30000"]
+args = ["/home/emacs-user/lisply-mcp/scripts/mcp-wrapper.js", "--server-name", "engine-sbcl", "--backend-host", "engine-sbcl", "--http-port", "9090", "--request-timeout-ms", "30000", "--admin-secret-file", "/projects/.secrets/lisply-secret", "--admin-secret-header", "X-Lisply-Secret"]
 
 [mcp_servers.engine-sbcl.tools.engine-sbcl__ping_lisp]
 approval_mode = "approve"
