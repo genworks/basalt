@@ -311,6 +311,11 @@ ensure_env() {
 show_help() {
     _sh_term="${BASILISK_VOCAB_HAIL_TERM:-rmax}"
     _sh_gui="${BASILISK_VOCAB_HAIL_GUI:-grmax}"
+    # eskew/egskew are written only beside the yard's own calls
+    _sh_aliases=""
+    if [ "$_sh_term" = "rmax" ] && [ "$_sh_gui" = "grmax" ]; then
+        _sh_aliases=" (+ eskew/egskew aliases)"
+    fi
     _sh_word="${BASILISK_VOCAB_MODULE_WORD:-module}"
     _sh_WORD="$(printf '%s' "$_sh_word" | tr 'a-z' 'A-Z')"
     # every ledger: the articles' own and each installed stack's
@@ -356,7 +361,7 @@ COMMANDS:
     pull               Pull missing images (use PULL_ALWAYS=1 to pull latest)
     clean              Remove containers, networks, and images
     init               Initialize environment (.env setup via generate-env.sh)
-    install-shell-functions  Write ${_sh_term}/${_sh_gui} helpers (+ eskew/egskew aliases) to shell RC file(s)
+    install-shell-functions  Write ${_sh_term}/${_sh_gui} helpers${_sh_aliases} to shell RC file(s)
     config             Show merged Docker Compose configuration
 
 ${_sh_WORD}S:
@@ -2293,20 +2298,20 @@ install_shell_functions() {
 # with a leading @-arg, or the env var:
 #     rmax @alpha my-proj.lisp
 #     BASILISK_INSTANCE=alpha rmax my-proj.lisp
-_skew_captain() {
+_rmax_captain() {
     _sc_prefix="${BASILISK_PREFIX:-${BASILISK_INSTANCE:+$BASILISK_INSTANCE-}}"
     _sc_roll="@BASILISK_DIR@/.muster${BASILISK_INSTANCE:+-$BASILISK_INSTANCE}"
     _sc_name="${BASILISK_CAPTAIN:-$(sed -n 's/^BASILISK_CREW_@CAPTAIN_ROOM_KEY@=//p' "$_sc_roll" 2>/dev/null | head -1)}"
     printf '%s%s' "$_sc_prefix" "${_sc_name:-@CAPTAIN_ROOM@}"
 }
 
-_skew_captain_aboard() {
+_rmax_captain_aboard() {
     command -v docker >/dev/null 2>&1 || return 1
-    [ "$(docker inspect -f '{{.State.Running}}' "$(_skew_captain)" 2>/dev/null)" = "true" ]
+    [ "$(docker inspect -f '{{.State.Running}}' "$(_rmax_captain)" 2>/dev/null)" = "true" ]
 }
 
-_skew_no_captain() {
-    _snc_name="$(_skew_captain)"
+_rmax_no_captain() {
+    _snc_name="$(_rmax_captain)"
     if ! command -v docker >/dev/null 2>&1; then
         printf '@NC_NO_DOCKER@\n' "$1" >&2
     elif docker inspect "$_snc_name" >/dev/null 2>&1; then
@@ -2322,18 +2327,18 @@ _skew_no_captain() {
 
 _rmax_term() {
     _rt_call="$1"; shift
-    _skew_captain_aboard || { _skew_no_captain "$_rt_call"; return 1; }
-    docker exec -it --detach-keys "ctrl-^" "$(_skew_captain)" emacsclient -t "$@"
+    _rmax_captain_aboard || { _rmax_no_captain "$_rt_call"; return 1; }
+    docker exec -it --detach-keys "ctrl-^" "$(_rmax_captain)" emacsclient -t "$@"
 }
 
 _rmax_gui() {
     _rg_call="$1"; shift
-    _skew_captain_aboard || { _skew_no_captain "$_rg_call"; return 1; }
+    _rmax_captain_aboard || { _rmax_no_captain "$_rg_call"; return 1; }
     if [ -n "$DISPLAY" ] || [ -n "$WAYLAND_DISPLAY" ]; then
         docker exec -i -e DISPLAY="$DISPLAY" -e WAYLAND_DISPLAY="$WAYLAND_DISPLAY" \
-            --detach-keys "ctrl-^" "$(_skew_captain)" emacsclient -c "$@" &
+            --detach-keys "ctrl-^" "$(_rmax_captain)" emacsclient -c "$@" &
     else
-        docker exec -it --detach-keys "ctrl-^" "$(_skew_captain)" emacsclient -t "$@"
+        docker exec -it --detach-keys "ctrl-^" "$(_rmax_captain)" emacsclient -t "$@"
     fi
 }
 
@@ -2365,11 +2370,20 @@ grmax() {
         *)   _rmax_gui grmax "$@" ;;
     esac
 }
+SNIPPET
+
+    # The long-serving eskew/egskew aliases belong to the yard's own
+    # calls alone.  A fork's renamed file is sourced beside this one, so
+    # if both defined them, whichever file was sourced last would take
+    # eskew/egskew over (both did until 2026-12-02, and the fork's won).
+    if [ "$_isf_term" = "rmax" ] && [ "$_isf_gui" = "grmax" ]; then
+        cat >> "${_isf_tmp}" << 'SNIPPET'
 
 # The long-serving hailing calls stay aboard as aliases for rmax/grmax.
 eskew()  { rmax "$@"; }
 egskew() { grmax "$@"; }
 SNIPPET
+    fi
 
     # The snippet heredoc is quoted (no interpolation at write time), so
     # the clone's own path rides in via a placeholder: the helpers must
@@ -2396,7 +2410,12 @@ SNIPPET
     # The rename itself: shipped code stays verbatim -- it is a
     # generated-file substitution, like the clone path above.  Both
     # calls tokenize before either expands, so the shorter word never
-    # bites a piece out of the longer one (grmax contains rmax).
+    # bites a piece out of the longer one (grmax contains rmax).  The
+    # private helpers carry the call's name too (_rmax_captain,
+    # _rmax_captain_aboard, _rmax_no_captain), so this same rename gives
+    # a fork's file helpers of its own.  Until 2026-12-02 both files
+    # defined a shared _skew_captain, and the file sourced last decided
+    # where rmax went: on a box with both, rmax reached the fork's console.
     if [ "$_isf_term" != "rmax" ] || [ "$_isf_gui" != "grmax" ]; then
         sed "s|grmax|@HAIL_GUI@|g; s|rmax|@HAIL_TERM@|g; s|@HAIL_GUI@|${_isf_gui}|g; s|@HAIL_TERM@|${_isf_term}|g" \
             "${_isf_tmp}" > "${_isf_tmp}.sub" \
@@ -2544,7 +2563,10 @@ show_skew_welcome() {
         printf "%b\n" "  http://localhost:${_ssw_web}  ${BLUE}-- ${BASILISK_VOCAB_HAIL_WEB_DESC:-the same console in a browser (ttyd)}${NC}"
     fi
     printf "%b\n" "  \`${_ssw_term} @<instance>\` ${BLUE}-- ${BASILISK_VOCAB_HAIL_INSTANCE_DESC:-reach another ship on this box}${NC}"
-    printf "%b\n" "  ${BLUE}${BASILISK_VOCAB_HAIL_ALIASES:-(\`eskew\`/\`egskew\` stay aboard as aliases)}${NC}"
+    # eskew/egskew are written only beside the yard's own calls
+    if [ "$_ssw_term" = "rmax" ] && [ "$_ssw_gui" = "grmax" ]; then
+        printf "%b\n" "  ${BLUE}${BASILISK_VOCAB_HAIL_ALIASES:-(\`eskew\`/\`egskew\` stay aboard as aliases)}${NC}"
+    fi
     if [ "$SHELL_HELPERS_CHANGED" = "true" ]; then
         # shellcheck disable=SC2059  (vocab values are printf formats)
         printf "%b\n" "  ${BLUE}$(printf "${BASILISK_VOCAB_HAIL_ACTIVATE:-(just written: open a new terminal, or run  . %s  to have them in this one)}" "${SHELL_HELPERS_FILE}")${NC}"

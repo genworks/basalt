@@ -150,7 +150,6 @@
   :hail-term-desc "terminal emacsclient into the console, right here (detach with ctrl-^)"
   :hail-web-desc "the same console in a browser (ttyd)"
   :hail-instance-desc "reach another deployment on this box"
-  :hail-aliases "(eskew/egskew remain as aliases)"
   :mcp-head "Connecting AI clients (MCP registries, written to mcp/)"
   :hail-activate "(just written: open a new terminal, or run  . %s  to use them in this one)"
   :welcome-note1 "(The next bare 'up' creates a NEW deployment under a fresh name;"

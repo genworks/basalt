@@ -53,8 +53,7 @@ PROJECTS_DIR=/path/to/projects ./basalt up
 A first `up` also makes a few deliberate changes on the host:
 
 - `rmacs` and `grmacs` become shell commands that connect you to
-  the console (see *Connecting*, below; the long-serving `eskew` and
-  `egskew` remain as aliases).
+  the console (see *Connecting*, below).
 - Placeholder credential files are created under `~/.claude/`,
   `~/.gemini/`, `~/.codex/` and `~/.grok/` where missing, so the
   console's file mounts resolve cleanly.
@@ -148,8 +147,7 @@ Ways in for a human user:
 | the web terminal | a terminal in your browser: `http://localhost:6942` |
 | `./basalt emacs` | the console, without the shell helpers |
 
-Detach from `rmacs`/`grmacs` with `ctrl-^` (`eskew`/`egskew` remain
-as aliases for both).
+Detach from `rmacs`/`grmacs` with `ctrl-^`.
 
 
 ## MCP clients
