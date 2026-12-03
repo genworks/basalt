@@ -100,7 +100,8 @@ A first `up` also leaves a few deliberate marks in the galaxy:
   (moved, or deleted), that entry is gently re-pointed at this
   pouch's copy; entries routing through another living pouch are
   left to that ship, so two ships can share one scroll (a backup
-  scroll is kept; nothing else in it is touched).
+  scroll is kept; nothing else in it is touched).  `HOST_MCP_REFRESH=0`
+  leaves the scroll alone.
 
 
 ## The orders
