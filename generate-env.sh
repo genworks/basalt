@@ -272,6 +272,11 @@ GDL_NON_SMP_HOST_PORT=${GDL_NON_SMP_HOST_PORT:-$(_off 9088)}
 # inherited value wins, like the ports above.
 BIND_ADDRESS=${BIND_ADDRESS:-127.0.0.1}
 
+# Whether \`up' re-points stale ~/.claude.json MCP entries at this clone
+# (compose-dev, HOST CLAUDE CODE MCP REGISTRY).  Empty means yes; 0
+# leaves the file alone.  An inherited value wins.
+HOST_MCP_REFRESH=${HOST_MCP_REFRESH:-}
+
 TERM=xterm-256color
 COLORTERM=truecolor
 
