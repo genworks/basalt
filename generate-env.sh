@@ -228,9 +228,10 @@ HOST_USER_UID=$HOST_USER_UID
 DOCKER_GROUP_ID=$DOCKER_GROUP_ID
 
 # Image and Container names.  IMAGE_REGISTRY prefixes the Genworks
-# images: the Genworks registry by default, docker.io for Docker Hub.
-# An inherited value wins (environment, or systemd/host.env).
-IMAGE_REGISTRY=${IMAGE_REGISTRY:-registry.gitlab.genworks.com}
+# images: docker.io (Docker Hub) by default, or any registry carrying
+# the same genworks/ images.  An inherited value wins (environment, or
+# systemd/host.env).
+IMAGE_REGISTRY=${IMAGE_REGISTRY:-docker.io}
 CURRENT_BRANCH=$CURRENT_BRANCH
 EMACS_IMAGE_BRANCH=$CURRENT_BRANCH
 EMACS_IMAGE_NAMESPACE=genworks

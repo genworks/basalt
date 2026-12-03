@@ -149,11 +149,11 @@
    :sku-label "readymacs"
    :mcp t
    ;; IMAGE_REGISTRY is the one image-prefix setting for the Genworks
-   ;; images (this console and both engines): the Genworks registry by
-   ;; default, docker.io for Docker Hub.  Anonymous pulls from Docker
-   ;; Hub are rate-limited per address, which a shared cloud address
-   ;; exhausts.
-   :registry-namespace "${IMAGE_REGISTRY:-registry.gitlab.genworks.com}/${EMACS_IMAGE_NAMESPACE:-genworks}"
+   ;; images (this console and both engines): docker.io (Docker Hub) by
+   ;; default, or any registry that carries the same genworks/ images,
+   ;; a mirror of your own say.  Anonymous pulls from Docker Hub are
+   ;; rate-limited per address, which a shared cloud address exhausts.
+   :registry-namespace "${IMAGE_REGISTRY:-docker.io}/${EMACS_IMAGE_NAMESPACE:-genworks}"
    :image "${EMACS_IMAGE_BASE:-readymacs}:${EMACS_IMAGE_BRANCH:-devo}-${EMACS_IMAGE_VARIANT:-full}"
    ;; Published ports bind to BIND_ADDRESS: this machine only
    ;; (127.0.0.1) unless the operator opens them, with 0.0.0.0 for every
@@ -249,7 +249,7 @@
    :hostname "engine-ccl"
    :description "The CCL engine: Gendl on Clozure CL; the interactive engine that assists the console and its users."
    :type "common-lisp"
-   :registry-namespace "${IMAGE_REGISTRY:-registry.gitlab.genworks.com}/${GENDL_IMAGE_NAMESPACE:-genworks}"
+   :registry-namespace "${IMAGE_REGISTRY:-docker.io}/${GENDL_IMAGE_NAMESPACE:-genworks}"
    :image "${GENDL_IMAGE_BASE:-gendl}:${GENDL_IMAGE_BRANCH:-devo}-ccl"
    :ports ((:name "http" :host "${BIND_ADDRESS:-127.0.0.1}:${GENDL_CCL_HOST_PORT:-19080}" :container 9080)
            (:name "swank" :container 4200))
@@ -270,7 +270,7 @@
    :hostname "engine-sbcl"
    :description "The SBCL engine: Gendl on SBCL; computation and geometry for the stack and its users, and the second implementation to check against."
    :type "common-lisp"
-   :registry-namespace "${IMAGE_REGISTRY:-registry.gitlab.genworks.com}/${GENDL_IMAGE_NAMESPACE:-genworks}"
+   :registry-namespace "${IMAGE_REGISTRY:-docker.io}/${GENDL_IMAGE_NAMESPACE:-genworks}"
    :image "${GENDL_IMAGE_BASE:-gendl}:${GENDL_IMAGE_BRANCH:-devo}-sbcl"
    :ports ((:name "http" :host "${BIND_ADDRESS:-127.0.0.1}:${GENDL_SBCL_HOST_PORT:-29080}" :container 9090)
            (:name "swank" :container 4210))

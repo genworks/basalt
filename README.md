@@ -197,7 +197,7 @@ Basalt, a laptop or a cloud VM driven by an AI agent included:
 |---|---|---|
 | published ports: web terminal (6942), CCL engine (19080), SBCL engine (29080) | bound to `127.0.0.1`, reachable from this machine only | `BIND_ADDRESS=0.0.0.0` publishes them on every IPv4 address |
 | the host's AI-tool credentials | not mounted | `AI_CREDENTIALS=1` mounts them into the console (below) |
-| image registry for the console and engines | `registry.gitlab.genworks.com` | `IMAGE_REGISTRY=docker.io` pulls the same images from Docker Hub, where anonymous pulls are rate-limited per address |
+| image registry for the console and engines | `docker.io` (Docker Hub) | `IMAGE_REGISTRY=<registry>` pulls the same `genworks/` images from another registry (below) |
 | the monitor | restarts this deployment's unhealthy services only | see *The monitor*, below |
 | memory | no cap | `CONSOLE_MEM_LIMIT=4g` caps the console, `ENGINE_MEM_LIMIT=8g` each engine |
 | `~/.claude.json` | never touched by `up` | `HOST_MCP_REFRESH=1` lets `up` repair entries a moved clone left behind |
@@ -207,8 +207,17 @@ recorded in the generated `.env`; put it in `systemd/host.env` to keep
 it:
 
 ```bash
-AI_CREDENTIALS=1 IMAGE_REGISTRY=docker.io ./basalt up
+AI_CREDENTIALS=1 CONSOLE_MEM_LIMIT=4g ./basalt up
 ```
+
+**Images.** The console and engine images are
+`<registry>/genworks/readymacs` and `<registry>/genworks/gendl`, with
+`IMAGE_REGISTRY` as the registry.  Docker Hub, the default, limits
+anonymous pulls per address, and a cloud VM that shares its address
+with others may be refused (HTTP 429, "too many requests").  Either
+`docker login` with any Docker Hub account, which raises the limit, or
+set `IMAGE_REGISTRY` to a registry that carries the same images, a
+mirror of your own say.
 
 **Ports.** None of the published ports asks for authentication, and
 the engines evaluate any Lisp they are sent (`/lisply/lisp-eval`), so
