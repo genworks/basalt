@@ -22,7 +22,7 @@ networks:
 services:
 
   console:
-    image: ${IMAGE_REGISTRY:-registry.gitlab.genworks.com}/${EMACS_IMAGE_NAMESPACE:-genworks}/${EMACS_IMAGE_BASE:-readymacs}:${EMACS_IMAGE_BRANCH:-devo}-${EMACS_IMAGE_VARIANT:-full}
+    image: ${IMAGE_REGISTRY:-docker.io}/${EMACS_IMAGE_NAMESPACE:-genworks}/${EMACS_IMAGE_BASE:-readymacs}:${EMACS_IMAGE_BRANCH:-devo}-${EMACS_IMAGE_VARIANT:-full}
     container_name: ${BASILISK_PREFIX:-}${BASILISK_CREW_CONSOLE:-console}
     hostname: console
     labels:
@@ -71,7 +71,7 @@ services:
       start_period: 15s
 
   engine-ccl:
-    image: ${IMAGE_REGISTRY:-registry.gitlab.genworks.com}/${GENDL_IMAGE_NAMESPACE:-genworks}/${GENDL_IMAGE_BASE:-gendl}:${GENDL_IMAGE_BRANCH:-devo}-ccl
+    image: ${IMAGE_REGISTRY:-docker.io}/${GENDL_IMAGE_NAMESPACE:-genworks}/${GENDL_IMAGE_BASE:-gendl}:${GENDL_IMAGE_BRANCH:-devo}-ccl
     container_name: ${BASILISK_PREFIX:-}${BASILISK_CREW_ENGINE_CCL:-engine-ccl}
     hostname: engine-ccl
     labels:
@@ -113,7 +113,7 @@ services:
       start_period: 15s
 
   engine-sbcl:
-    image: ${IMAGE_REGISTRY:-registry.gitlab.genworks.com}/${GENDL_IMAGE_NAMESPACE:-genworks}/${GENDL_IMAGE_BASE:-gendl}:${GENDL_IMAGE_BRANCH:-devo}-sbcl
+    image: ${IMAGE_REGISTRY:-docker.io}/${GENDL_IMAGE_NAMESPACE:-genworks}/${GENDL_IMAGE_BASE:-gendl}:${GENDL_IMAGE_BRANCH:-devo}-sbcl
     container_name: ${BASILISK_PREFIX:-}${BASILISK_CREW_ENGINE_SBCL:-engine-sbcl}
     hostname: engine-sbcl
     labels:
