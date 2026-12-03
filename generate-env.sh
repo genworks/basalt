@@ -227,7 +227,10 @@ PROJECTS_DIR=$PROJECTS_DIR
 HOST_USER_UID=$HOST_USER_UID
 DOCKER_GROUP_ID=$DOCKER_GROUP_ID
 
-# Image and Container names
+# Image and Container names.  IMAGE_REGISTRY prefixes the Genworks
+# images: the Genworks registry by default, docker.io for Docker Hub.
+# An inherited value wins (environment, or systemd/host.env).
+IMAGE_REGISTRY=${IMAGE_REGISTRY:-registry.gitlab.genworks.com}
 CURRENT_BRANCH=$CURRENT_BRANCH
 EMACS_IMAGE_BRANCH=$CURRENT_BRANCH
 EMACS_IMAGE_NAMESPACE=genworks
@@ -263,12 +266,11 @@ CYCLOPS_UTILITY_HOST_PORT=${CYCLOPS_UTILITY_HOST_PORT:-$(_off 19191)}
 GDL_SMP_HOST_PORT=${GDL_SMP_HOST_PORT:-$(_off 9098)}
 GDL_NON_SMP_HOST_PORT=${GDL_NON_SMP_HOST_PORT:-$(_off 9088)}
 
-# The address published ports bind to, wherever the articles write a
-# port's host side as "\${BIND_ADDRESS:-<default>}:<port>".  Empty: each
-# such port takes the default its articles give it.  127.0.0.1 keeps a
-# port to this machine; 0.0.0.0 opens it on every IPv4 address.  An
+# The address every published port binds to.  127.0.0.1 (the default)
+# keeps the ports to this machine; 0.0.0.0 opens them on every IPv4
+# address, to the local network and beyond, unauthenticated.  An
 # inherited value wins, like the ports above.
-BIND_ADDRESS=${BIND_ADDRESS:-}
+BIND_ADDRESS=${BIND_ADDRESS:-127.0.0.1}
 
 TERM=xterm-256color
 COLORTERM=truecolor

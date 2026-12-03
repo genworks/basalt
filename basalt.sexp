@@ -148,10 +148,19 @@
    ;; declares the upstream "readymax" capability token).
    :sku-label "readymacs"
    :mcp t
-   :registry-namespace "${EMACS_IMAGE_NAMESPACE:-genworks}"
+   ;; IMAGE_REGISTRY is the one image-prefix setting for the Genworks
+   ;; images (this console and both engines): the Genworks registry by
+   ;; default, docker.io for Docker Hub.  Anonymous pulls from Docker
+   ;; Hub are rate-limited per address, which a shared cloud address
+   ;; exhausts.
+   :registry-namespace "${IMAGE_REGISTRY:-registry.gitlab.genworks.com}/${EMACS_IMAGE_NAMESPACE:-genworks}"
    :image "${EMACS_IMAGE_BASE:-readymacs}:${EMACS_IMAGE_BRANCH:-devo}-${EMACS_IMAGE_VARIANT:-full}"
+   ;; Published ports bind to BIND_ADDRESS: this machine only
+   ;; (127.0.0.1) unless the operator opens them, with 0.0.0.0 for every
+   ;; IPv4 address.  Each answers without authentication, the engines
+   ;; with arbitrary evaluation.
    :ports ((:name "http" :container 7080)
-           (:name "webterm" :container 6942 :host ${TTYD_HOST_PORT:-6942}))
+           (:name "webterm" :container 6942 :host "${BIND_ADDRESS:-127.0.0.1}:${TTYD_HOST_PORT:-6942}"))
    :environment (("WEBTERM" . "${WEBTERM:-ttyd}")
                  ("WEBTERM_PORT" . "6942")
                  ("TERM" . "xterm-256color")
@@ -169,28 +178,47 @@
    ;; from the engine images' own corpora and the :search-corpora above;
    ;; the console merges them over its built-in index, a corpus here
    ;; replacing a same-named built-in one, so the Gendl searched is the
-   ;; Gendl running.  Then the console's credentials and local config,
-   ;; mounted from the host.
+   ;; Gendl running.  Then what the console may take from the host.
+   ;;
+   ;; The AI tools' credentials (Claude Code, Gemini CLI, Codex, Grok)
+   ;; are OPT-IN: mounted only while AI_CREDENTIALS is on
+   ;; (AI_CREDENTIALS=1 ./basalt up, or pinned in systemd/host.env), so
+   ;; the agents in the console use the logins of the host's own
+   ;; tools.  Off, nothing under the home directory is mounted or
+   ;; created, and an agent in the console logs in for itself.
+   ;; ~/.emacs-local and ~/.emacs-local-early are mounted only when the
+   ;; first exists (generate-env.sh sets EMACS_LOCAL_SRC then), so a
+   ;; host without them gets no empty directories made for them.
    :volumes ((:source "${PROJECTS_DIR}/basalt/generated/corpora"
               :target "/lisply/corpora" :mode "rw")
              (:source "${USER_HOME}/.claude/.credentials.json"
-              :target "/home/emacs-user/.claude/.credentials.json")
+              :target "/home/emacs-user/.claude/.credentials.json"
+              :opt-in "AI_CREDENTIALS")
              (:source "${USER_HOME}/.gemini/google_accounts.json"
-              :target "/home/emacs-user/.gemini/google_accounts.json")
+              :target "/home/emacs-user/.gemini/google_accounts.json"
+              :opt-in "AI_CREDENTIALS")
              (:source "${USER_HOME}/.gemini/oauth_creds.json"
-              :target "/home/emacs-user/.gemini/oauth_creds.json")
+              :target "/home/emacs-user/.gemini/oauth_creds.json"
+              :opt-in "AI_CREDENTIALS")
              (:source "${USER_HOME}/.codex/auth.json"
-              :target "/home/emacs-user/.codex/auth.json")
+              :target "/home/emacs-user/.codex/auth.json"
+              :opt-in "AI_CREDENTIALS")
              ;; Credentials only -- never mount all of ~/.grok: it
              ;; would shadow the image's own grok binary under
              ;; ~/.grok/bin and downloads.
              (:source "${USER_HOME}/.grok/auth.json"
-              :target "/home/emacs-user/.grok/auth.json")
+              :target "/home/emacs-user/.grok/auth.json"
+              :opt-in "AI_CREDENTIALS")
+             ;; The host's X11 socket directory, for graphical frames
+             ;; (grmacs); a client on it can read the host display's
+             ;; input, so it is one of the things a console can reach.
              (:source "/tmp/.X11-unix" :target "/tmp/.X11-unix" :mode "rw")
              (:source "${EMACS_LOCAL_SRC:-/nonexistent}/.emacs-local"
-              :target "/home/emacs-user/.emacs-local" :mode "ro")
+              :target "/home/emacs-user/.emacs-local" :mode "ro"
+              :opt-in "EMACS_LOCAL_SRC")
              (:source "${EMACS_LOCAL_SRC:-/nonexistent}/.emacs-local-early"
-              :target "/home/emacs-user/.emacs-local-early" :mode "ro"))
+              :target "/home/emacs-user/.emacs-local-early" :mode "ro"
+              :opt-in "EMACS_LOCAL_SRC"))
    ;; How this service shows on a monitoring dashboard.  :in-stack is
    ;; the ONLY routing allowed for the :emacs kind -- emacs lisply
    ;; has no token gate, so it never rides a public path.  From
@@ -216,9 +244,9 @@
    :hostname "engine-ccl"
    :description "The CCL engine: Gendl on Clozure CL; the interactive engine that assists the console and its users."
    :type "common-lisp"
-   :registry-namespace "${GENDL_IMAGE_NAMESPACE:-genworks}"
+   :registry-namespace "${IMAGE_REGISTRY:-registry.gitlab.genworks.com}/${GENDL_IMAGE_NAMESPACE:-genworks}"
    :image "${GENDL_IMAGE_BASE:-gendl}:${GENDL_IMAGE_BRANCH:-devo}-ccl"
-   :ports ((:name "http" :host ${GENDL_CCL_HOST_PORT:-19080} :container 9080)
+   :ports ((:name "http" :host "${BIND_ADDRESS:-127.0.0.1}:${GENDL_CCL_HOST_PORT:-19080}" :container 9080)
            (:name "swank" :container 4200))
    :mcp t
    ;; One probe for the pair of engine services, and it rides here:
@@ -236,9 +264,9 @@
    :hostname "engine-sbcl"
    :description "The SBCL engine: Gendl on SBCL; computation and geometry for the stack and its users, and the second implementation to check against."
    :type "common-lisp"
-   :registry-namespace "${GENDL_IMAGE_NAMESPACE:-genworks}"
+   :registry-namespace "${IMAGE_REGISTRY:-registry.gitlab.genworks.com}/${GENDL_IMAGE_NAMESPACE:-genworks}"
    :image "${GENDL_IMAGE_BASE:-gendl}:${GENDL_IMAGE_BRANCH:-devo}-sbcl"
-   :ports ((:name "http" :host ${GENDL_SBCL_HOST_PORT:-29080} :container 9090)
+   :ports ((:name "http" :host "${BIND_ADDRESS:-127.0.0.1}:${GENDL_SBCL_HOST_PORT:-29080}" :container 9090)
            (:name "swank" :container 4210))
    :mcp t
    :healthcheck (:endpoint "/lisply/ping-lisp" :interval "90s"))
@@ -247,18 +275,24 @@
   ;; console fell into an unbounded call and could not recover from
   ;; within).  A healthcheck only MARKS a container unhealthy; nothing
   ;; restarts it without an actor, so recovery must come from outside
-  ;; the affected process.  The monitor restarts ANY service that
-  ;; fails its healthcheck.
+  ;; the affected process.  The monitor restarts any service of THIS
+  ;; deployment that fails its healthcheck: every generated service
+  ;; carries the label autoheal.<compose project>=true, and the monitor
+  ;; watches that label alone, so it leaves the host's other
+  ;; containers (another deployment's included) to their owners.
   (:role :monitor
    :hostname "monitor"
    :description "Watches for hung services and restarts them."
    :type "utility"
    :registry-namespace "willfarrell"
    :image "autoheal:latest"
-   :environment (("AUTOHEAL_CONTAINER_LABEL" . "all")
+   :environment (("AUTOHEAL_CONTAINER_LABEL" . "autoheal.${COMPOSE_PROJECT_NAME:-default}")
                  ("AUTOHEAL_INTERVAL" . "15")
                  ("AUTOHEAL_START_PERIOD" . "60"))
    ;; The host's docker socket: how the monitor reaches the services.
+   ;; The socket is the Docker API itself, so whatever runs here can
+   ;; control every container on the host whatever label it watches;
+   ;; the label limits what autoheal DOES, not what it CAN do.
    :volumes ((:source "/var/run/docker.sock"
               :target "/var/run/docker.sock")))
   )
