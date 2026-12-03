@@ -100,6 +100,16 @@ engines, which parse them as integers."
 ;;; Docker Compose Generation
 ;;; ============================================================================
 
+(defconst skewed--autoheal-label "autoheal.${COMPOSE_PROJECT_NAME:-default}"
+  "The label every generated service wears, set to true: autoheal's
+watch label for THIS compose project.  willfarrell/autoheal watches the
+containers whose AUTOHEAL_CONTAINER_LABEL label is \"true\" (or every
+container on the host, given \"all\"), and docker filters on one key, so
+the project rides in the key.  A monitor scoped to its own stack sets
+AUTOHEAL_CONTAINER_LABEL to this same string.  Compose v2 interpolates
+COMPOSE_PROJECT_NAME as the project (-p) in force; the fallback keeps the
+label and the monitor agreeing where it is not set.")
+
 (defconst skewed--lisply-secret-container-path "/projects/.secrets/lisply-secret"
   "Where every room sees the lisply secret (the galaxy's projects dir is
 mounted at /projects in each).")
@@ -247,18 +257,23 @@ mounted at /projects in each).")
                ;; the slow boot to finish in the background under the
                ;; Doctor's watch (the museum chamber's antique).
                (unhurried (skewed--get-prop svc :unhurried?)))
-          (when (or post requires module unhurried)
-            (push "    labels:" lines)
-            (when post
-              (push (format "      basilisk.post: \"%s\"" post) lines))
-            (when module
-              (push (format "      basilisk.module: \"%s\"" module) lines))
-            (when requires
-              (push (format "      basilisk.requires: \"%s\""
-                            (mapconcat #'identity requires ","))
-                    lines))
-            (when unhurried
-              (push "      basilisk.unhurried: \"true\"" lines))))
+          ;; LIST FORM (2026-12-03): compose interpolates values but
+          ;; never mapping keys, and the heal label's KEY carries the
+          ;; compose project (`skewed--autoheal-label').  Every room
+          ;; wears it, so a Doctor told to watch that label revives
+          ;; this ship's rooms and no one else's on a shared galaxy.
+          (push "    labels:" lines)
+          (push (format "      - \"%s=true\"" skewed--autoheal-label) lines)
+          (when post
+            (push (format "      - \"basilisk.post=%s\"" post) lines))
+          (when module
+            (push (format "      - \"basilisk.module=%s\"" module) lines))
+          (when requires
+            (push (format "      - \"basilisk.requires=%s\""
+                          (mapconcat #'identity requires ","))
+                  lines))
+          (when unhurried
+            (push "      - \"basilisk.unhurried=true\"" lines)))
         (when user (push (format "    user: %s" user) lines))
         (push (format "    restart: %s" restart) lines)
         ;; :init? t berths docker's own tiny init as PID 1.  For a
@@ -367,9 +382,11 @@ mounted at /projects in each).")
         ;; Volumes.  A crew entry with :no-default-cargo? takes nothing
         ;; from dockside: the default cargo bays stay ashore (the sealed
         ;; museum chamber -- an airgap alone does not refuse a mount).
+        ;; A bay marked (:opt-in "VAR") is not stowed here at all: it
+        ;; rides in the opt-in file for VAR (`skewed--generate-opt-in-yamls').
         (let ((default-vols (unless (skewed--get-prop svc :no-default-cargo?)
                               (skewed--get-prop defaults :cargo-bays)))
-              (svc-vols vols)
+              (svc-vols (cl-remove-if (lambda (v) (skewed--get-prop v :opt-in)) vols))
               ;; A deviation refusing the default cargo refuses the BASE
               ;; room's bays too: compose merges `volumes' by appending,
               ;; so only `!override' (or `!reset', for none at all)
@@ -493,6 +510,66 @@ mounted at /projects in each).")
       (push "" lines))
 
     (string-join (nreverse lines) "\n")))
+
+;;; ============================================================================
+;;; Opt-in fittings (2026-12-03)
+;;; ============================================================================
+
+;; A cargo bay marked (:opt-in "VAR") on a crew entry is stowed only
+;; when the operator asks: it is generated into
+;; generated/<prefix>opt-in-<VAR>.yml rather than the compose file, and
+;; compose-dev adds that file to every compose invocation only while VAR
+;; is on (see OPT-IN COMPOSE FILES there).  The case it was made for: the
+;; host credentials of the AI tools in a console, which a deployment
+;; someone is only trying out has no business reading.  Crew-entry bays
+;; only; the default bays (:defaults :cargo-bays) are every room's and
+;; are not opted into.
+
+(defun skewed--generate-opt-in-yamls (config)
+  "The opt-in compose files CONFIG calls for, as ((VAR . TEXT) ...)."
+  (let ((crew (skewed--get-prop config :crew))
+        (vars '()))
+    (dolist (svc crew)
+      (dolist (vol (skewed--get-prop svc :cargo-bays))
+        (let ((var (skewed--get-prop vol :opt-in)))
+          (when var
+            (unless (and (stringp var) (string-match-p "\\`[A-Za-z0-9_]+\\'" var))
+              (error "An :opt-in names an environment variable, not %S" var))
+            (cl-pushnew var vars :test #'equal)))))
+    (mapcar
+     (lambda (var)
+       (let ((lines '()))
+         (push "# Copyright © 2026 Gornskew Enterprises" lines)
+         (push "#" lines)
+         (push "# This program is free software: you can redistribute it and/or modify" lines)
+         (push "# it under the terms of the GNU Affero General Public License as" lines)
+         (push "# published by the Free Software Foundation, either version 3 of the" lines)
+         (push "# License, or (at your option) any later version.  Distributed WITHOUT" lines)
+         (push "# ANY WARRANTY; see <https://www.gnu.org/licenses/agpl-3.0.html>." lines)
+         (push "" lines)
+         (push (format "# DO NOT EDIT - Generated from %s" skewed-gen-articles-filename) lines)
+         (push (format "# Opt-in: added to the deployment only while %s is on (any value" var) lines)
+         (push "# but empty, 0, false, no or off), from the environment or .env." lines)
+         (push "" lines)
+         (push "services:" lines)
+         (dolist (svc crew)
+           (let ((vols (cl-remove-if-not
+                        (lambda (vol) (equal (skewed--get-prop vol :opt-in) var))
+                        (skewed--get-prop svc :cargo-bays))))
+             (when vols
+               (push (format "  %s:" (skewed--get-prop svc :name)) lines)
+               (push "    volumes:" lines)
+               (dolist (vol vols)
+                 (let ((src (skewed--get-prop vol :dockside))
+                       (tgt (skewed--get-prop vol :stowed-at))
+                       (mode (skewed--get-prop vol :mode)))
+                   (push (if mode
+                             (format "      - %s:%s:%s" src tgt mode)
+                           (format "      - %s:%s" src tgt))
+                         lines))))))
+         (push "" lines)
+         (cons var (string-join (nreverse lines) "\n"))))
+     (nreverse vars))))
 
 ;;; ============================================================================
 ;;; MCP Config Generation  
@@ -877,6 +954,15 @@ Returns the install script content as a string."
                     prefix prefix)
             lines)
       (push "fi" lines)
+      (push "" lines)
+      ;; The opt-in fittings, under their prefixed names (compose-dev
+      ;; adds each only while its variable is on).
+      (push (format "for f in \"$SCRIPT_DIR/generated/%sopt-in-\"*.yml; do" prefix) lines)
+      (push "    [ -f \"$f\" ] || continue" lines)
+      (push "    mkdir -p \"$TARGET_DIR/generated\"" lines)
+      (push "    echo \"Installing opt-in fittings ($(basename \"$f\"))...\"" lines)
+      (push "    cp \"$f\" \"$TARGET_DIR/generated/\"" lines)
+      (push "done" lines)
       (push "" lines)
       (when template-files
         (push "echo \"Installing templated fittings...\"" lines)
@@ -1634,6 +1720,23 @@ Examples:
       (with-temp-file compose-file
         (insert (skewed--generate-compose-yaml config)))
       (message "Generated: %s" compose-file))
+
+    ;; The opt-in fittings, one file per variable.  This articles' earlier
+    ;; ones go first, so a bay no longer marked leaves no file behind to
+    ;; be added (an overlay's prefix keeps the base's files out of reach,
+    ;; and the base's anchored pattern keeps every overlay's).
+    (let* ((generated-dir (expand-file-name "generated/" skewed-gen-output-dir))
+           (own (format "\\`%sopt-in-[A-Za-z0-9_]+\\.yml\\'"
+                        (regexp-quote skewed-gen-output-prefix))))
+      (make-directory generated-dir t)
+      (dolist (old (directory-files generated-dir nil own))
+        (delete-file (expand-file-name old generated-dir)))
+      (dolist (entry (skewed--generate-opt-in-yamls config))
+        (let ((opt-in-file (expand-file-name
+                            (format "%sopt-in-%s.yml" skewed-gen-output-prefix (car entry))
+                            generated-dir)))
+          (with-temp-file opt-in-file (insert (cdr entry)))
+          (message "Generated: %s" opt-in-file))))
 
     ;; The shell's share of a FORK's dictionary (base generation only):
     ;; compose-dev speaks the canonical words natively and sources this

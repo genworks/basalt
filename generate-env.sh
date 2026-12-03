@@ -227,7 +227,10 @@ PROJECTS_DIR=$PROJECTS_DIR
 HOST_USER_UID=$HOST_USER_UID
 DOCKER_GROUP_ID=$DOCKER_GROUP_ID
 
-# Image and Container names
+# Image and Container names.  IMAGE_REGISTRY prefixes the Genworks
+# images: the Genworks registry by default, docker.io for Docker Hub.
+# An inherited value wins (environment, or systemd/host.env).
+IMAGE_REGISTRY=${IMAGE_REGISTRY:-registry.gitlab.genworks.com}
 CURRENT_BRANCH=$CURRENT_BRANCH
 EMACS_IMAGE_BRANCH=$CURRENT_BRANCH
 EMACS_IMAGE_NAMESPACE=genworks
@@ -263,6 +266,12 @@ CYCLOPS_UTILITY_HOST_PORT=${CYCLOPS_UTILITY_HOST_PORT:-$(_off 19191)}
 GDL_SMP_HOST_PORT=${GDL_SMP_HOST_PORT:-$(_off 9098)}
 GDL_NON_SMP_HOST_PORT=${GDL_NON_SMP_HOST_PORT:-$(_off 9088)}
 
+# The address every published port binds to.  127.0.0.1 (the default)
+# keeps the ports to this machine; 0.0.0.0 opens them on every IPv4
+# address, to the local network and beyond, unauthenticated.  An
+# inherited value wins, like the ports above.
+BIND_ADDRESS=${BIND_ADDRESS:-127.0.0.1}
+
 TERM=xterm-256color
 COLORTERM=truecolor
 
@@ -272,6 +281,24 @@ $EMACS_LOCAL_LINE
 TZ=$HOST_TZ
 
 EOF
+
+# Opt-in fittings: generated/*opt-in-<VAR>.yml, added to every compose
+# invocation only while VAR is on (compose-dev, OPT-IN COMPOSE FILES).
+# Each VAR is recorded here from the environment (systemd/host.env pins
+# are exported before this runs), so the commands after an up see the
+# setting that up was given.  A VAR written above already is left alone.
+for _oi_f in generated/*opt-in-*.yml; do
+    [ -f "$_oi_f" ] || continue
+    _oi_var="${_oi_f##*opt-in-}"
+    _oi_var="${_oi_var%.yml}"
+    case "$_oi_var" in ''|*[!A-Za-z0-9_]*) continue ;; esac
+    grep -q "^${_oi_var}=" .env && continue
+    if [ -z "${_oi_hdr:-}" ]; then
+        printf '\n# Opt-in fittings: on for any value but empty, 0, false, no, off\n' >> .env
+        _oi_hdr=1
+    fi
+    printf '%s=%s\n' "$_oi_var" "$(eval "printf '%s' \"\${${_oi_var}:-}\"")" >> .env
+done
 
 echo ""
 echo ".env file has the following settings:"

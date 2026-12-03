@@ -22,18 +22,19 @@ networks:
 services:
 
   console:
-    image: ${EMACS_IMAGE_NAMESPACE:-genworks}/${EMACS_IMAGE_BASE:-readymacs}:${EMACS_IMAGE_BRANCH:-devo}-${EMACS_IMAGE_VARIANT:-full}
+    image: ${IMAGE_REGISTRY:-registry.gitlab.genworks.com}/${EMACS_IMAGE_NAMESPACE:-genworks}/${EMACS_IMAGE_BASE:-readymacs}:${EMACS_IMAGE_BRANCH:-devo}-${EMACS_IMAGE_VARIANT:-full}
     container_name: ${BASILISK_PREFIX:-}${BASILISK_CREW_CONSOLE:-console}
     hostname: console
     labels:
-      basilisk.post: "captain"
-      basilisk.module: "console"
-      basilisk.requires: "readymax"
+      - "autoheal.${COMPOSE_PROJECT_NAME:-default}=true"
+      - "basilisk.post=captain"
+      - "basilisk.module=console"
+      - "basilisk.requires=readymax"
     restart: unless-stopped
     stdin_open: true
     tty: true
     ports:
-      - "${TTYD_HOST_PORT:-6942}:6942"
+      - "${BIND_ADDRESS:-127.0.0.1}:${TTYD_HOST_PORT:-6942}:6942"
     environment:
       - HTTP_PORT=7080
       - START_HTTP=true
@@ -54,14 +55,7 @@ services:
         bind:
           create_host_path: true
       - ${PROJECTS_DIR}/basalt/generated/corpora:/lisply/corpora:rw
-      - ${USER_HOME}/.claude/.credentials.json:/home/emacs-user/.claude/.credentials.json
-      - ${USER_HOME}/.gemini/google_accounts.json:/home/emacs-user/.gemini/google_accounts.json
-      - ${USER_HOME}/.gemini/oauth_creds.json:/home/emacs-user/.gemini/oauth_creds.json
-      - ${USER_HOME}/.codex/auth.json:/home/emacs-user/.codex/auth.json
-      - ${USER_HOME}/.grok/auth.json:/home/emacs-user/.grok/auth.json
       - /tmp/.X11-unix:/tmp/.X11-unix:rw
-      - ${EMACS_LOCAL_SRC:-/nonexistent}/.emacs-local:/home/emacs-user/.emacs-local:ro
-      - ${EMACS_LOCAL_SRC:-/nonexistent}/.emacs-local-early:/home/emacs-user/.emacs-local-early:ro
     ulimits:
       nofile:
         soft: 65536
@@ -76,18 +70,19 @@ services:
       start_period: 15s
 
   engine-ccl:
-    image: ${GENDL_IMAGE_NAMESPACE:-genworks}/${GENDL_IMAGE_BASE:-gendl}:${GENDL_IMAGE_BRANCH:-devo}-ccl
+    image: ${IMAGE_REGISTRY:-registry.gitlab.genworks.com}/${GENDL_IMAGE_NAMESPACE:-genworks}/${GENDL_IMAGE_BASE:-gendl}:${GENDL_IMAGE_BRANCH:-devo}-ccl
     container_name: ${BASILISK_PREFIX:-}${BASILISK_CREW_ENGINE_CCL:-engine-ccl}
     hostname: engine-ccl
     labels:
-      basilisk.post: "first-officer"
-      basilisk.module: "engine-ccl"
-      basilisk.requires: "gendl"
+      - "autoheal.${COMPOSE_PROJECT_NAME:-default}=true"
+      - "basilisk.post=first-officer"
+      - "basilisk.module=engine-ccl"
+      - "basilisk.requires=gendl"
     restart: unless-stopped
     stdin_open: true
     tty: true
     ports:
-      - "${GENDL_CCL_HOST_PORT:-19080}:9080"
+      - "${BIND_ADDRESS:-127.0.0.1}:${GENDL_CCL_HOST_PORT:-19080}:9080"
     environment:
       - HTTP_PORT=9080
       - HTTP_HOST_PORT=${GENDL_CCL_HOST_PORT:-19080}
@@ -116,18 +111,19 @@ services:
       start_period: 15s
 
   engine-sbcl:
-    image: ${GENDL_IMAGE_NAMESPACE:-genworks}/${GENDL_IMAGE_BASE:-gendl}:${GENDL_IMAGE_BRANCH:-devo}-sbcl
+    image: ${IMAGE_REGISTRY:-registry.gitlab.genworks.com}/${GENDL_IMAGE_NAMESPACE:-genworks}/${GENDL_IMAGE_BASE:-gendl}:${GENDL_IMAGE_BRANCH:-devo}-sbcl
     container_name: ${BASILISK_PREFIX:-}${BASILISK_CREW_ENGINE_SBCL:-engine-sbcl}
     hostname: engine-sbcl
     labels:
-      basilisk.post: "ships-engineer"
-      basilisk.module: "engine-sbcl"
-      basilisk.requires: "gendl"
+      - "autoheal.${COMPOSE_PROJECT_NAME:-default}=true"
+      - "basilisk.post=ships-engineer"
+      - "basilisk.module=engine-sbcl"
+      - "basilisk.requires=gendl"
     restart: unless-stopped
     stdin_open: true
     tty: true
     ports:
-      - "${GENDL_SBCL_HOST_PORT:-29080}:9090"
+      - "${BIND_ADDRESS:-127.0.0.1}:${GENDL_SBCL_HOST_PORT:-29080}:9090"
     environment:
       - HTTP_PORT=9090
       - HTTP_HOST_PORT=${GENDL_SBCL_HOST_PORT:-29080}
@@ -160,13 +156,14 @@ services:
     container_name: ${BASILISK_PREFIX:-}${BASILISK_CREW_MONITOR:-monitor}
     hostname: monitor
     labels:
-      basilisk.post: "doctor"
-      basilisk.module: "monitor"
+      - "autoheal.${COMPOSE_PROJECT_NAME:-default}=true"
+      - "basilisk.post=doctor"
+      - "basilisk.module=monitor"
     restart: unless-stopped
     stdin_open: true
     tty: true
     environment:
-      - 'AUTOHEAL_CONTAINER_LABEL=all'
+      - 'AUTOHEAL_CONTAINER_LABEL=autoheal.${COMPOSE_PROJECT_NAME:-default}'
       - 'AUTOHEAL_INTERVAL=15'
       - 'AUTOHEAL_START_PERIOD=60'
       - TZ=${TZ:-Etc/UTC}
