@@ -102,6 +102,71 @@ fi
 _collect_compose_files
 
 # =============================================================================
+# OPT-IN COMPOSE FILES (2026-12-03)
+#
+# A mount the articles mark (:opt-in "VAR") is generated into
+# generated/<prefix>opt-in-<VAR>.yml instead of the compose file: the host
+# credentials a console's AI tools could use, say, which a deployment
+# should take only when its operator asks.  Every compose invocation adds
+# such a file only while VAR is on -- set in the environment (a
+# systemd/host.env pin is exported before anything runs), else in .env,
+# where generate-env.sh records it at each up.  On means any value but
+# empty, 0, false, no and off.  The files live in generated/, not beside
+# docker-compose.yml, so the *.yml collection above never picks one up
+# unasked.
+# =============================================================================
+_opt_in_on() {
+    _oio_val="$(eval "printf '%s' \"\${$1:-}\"")"
+    if [ -z "$_oio_val" ] && [ -f "${SCRIPT_DIR}/.env" ]; then
+        _oio_val="$(sed -n "s/^$1=//p" "${SCRIPT_DIR}/.env" | tail -1)"
+    fi
+    case "$_oio_val" in
+        ''|0|[Ff][Aa][Ll][Ss][Ee]|[Nn][Oo]|[Oo][Ff][Ff]) return 1 ;;
+    esac
+    return 0
+}
+
+# The opt-in files in force now, one per line (relative paths, like
+# COMPOSE_FILES).
+_opt_in_files() {
+    for _oif_f in ./generated/*opt-in-*.yml; do
+        [ -f "$_oif_f" ] || continue
+        _oif_var="${_oif_f##*opt-in-}"
+        _oif_var="${_oif_var%.yml}"
+        case "$_oif_var" in ''|*[!A-Za-z0-9_]*) continue ;; esac
+        _opt_in_on "$_oif_var" && printf '%s\n' "$_oif_f"
+    done
+}
+
+# The AI tools' credential files a console mounts from the host, when the
+# compose files in force mount them at all: an articles entry may mount
+# them always (canon's console does) or only on request (:opt-in).  A
+# missing one becomes an empty placeholder first, since docker
+# bind-mounts a missing source as a DIRECTORY, and a directory where a
+# tool expects its credentials file breaks the tool.  Nothing is written
+# under the home directory when nothing mounts these files.
+ensure_credential_placeholders() {
+    _ecp_home="${USER_HOME:-$HOME}"
+    _ecp_files="$(printf '%s\n%s\n' "$COMPOSE_FILES" "$(_opt_in_files)")"
+    for _ecp_rel in \
+        .claude/.credentials.json \
+        .gemini/google_accounts.json \
+        .gemini/oauth_creds.json \
+        .codex/auth.json \
+        .grok/auth.json
+    do
+        # shellcheck disable=SC2086  (word-split intentional: file list)
+        grep -qF "\${USER_HOME}/${_ecp_rel}:" $_ecp_files 2>/dev/null || continue
+        _ecp_file="${_ecp_home}/${_ecp_rel}"
+        if [ ! -f "$_ecp_file" ]; then
+            mkdir -p "$(dirname "$_ecp_file")"
+            touch "$_ecp_file"
+            log_info "Created placeholder: $_ecp_file"
+        fi
+    done
+}
+
+# =============================================================================
 # run_compose ARGS...
 #
 # Invoke docker compose with all -f flags prepended. Each arg is individually
@@ -126,6 +191,7 @@ run_compose() {
         [ -n "$_cf" ] && _rc_fargs="$_rc_fargs -f $(_quote_arg "$_cf")"
     done << _FILELIST
 $COMPOSE_FILES
+$(_opt_in_files)
 _FILELIST
 
     _rc_caller=""
@@ -257,6 +323,17 @@ check_docker_compose() {
         esac
     done << _FILELIST
 $COMPOSE_FILES
+_FILELIST
+
+    # The opt-in files switched on (OPT-IN COMPOSE FILES, above).  Read
+    # before this up regenerates .env, so a setting changed only in .env's
+    # source shows here one up late; run_compose itself reads it fresh.
+    while IFS= read -r _oi_path; do
+        [ -n "$_oi_path" ] || continue
+        _oi_var="${_oi_path##*opt-in-}"
+        log_info "  - ${GREEN}${_oi_path#./}${NC}  ${YELLOW}(opt-in: ${_oi_var%.yml} is on)${NC}"
+    done << _FILELIST
+$(_opt_in_files)
 _FILELIST
 }
 
@@ -611,21 +688,7 @@ start_services() {
     ensure_env
     substitute_templates
 
-    # Ensure AI TUI auth placeholder files exist on host.
-    # (Docker bind-mounts create directories for missing files, breaking TUIs.)
-    for _auth_file in \
-        "${HOME}/.claude/.credentials.json" \
-        "${HOME}/.gemini/google_accounts.json" \
-        "${HOME}/.gemini/oauth_creds.json" \
-        "${HOME}/.codex/auth.json" \
-        "${HOME}/.grok/auth.json"
-    do
-        if [ ! -f "$_auth_file" ]; then
-            mkdir -p "$(dirname "$_auth_file")"
-            touch "$_auth_file"
-            log_info "Created placeholder: $_auth_file"
-        fi
-    done
+    ensure_credential_placeholders
 
     pull_images
 
@@ -2412,6 +2475,13 @@ SNIPPET
         log_success "Shell functions written to ${_isf_file}"
     fi
 
+    # On `up' only the helpers file is kept current; the rc files are
+    # wired by an explicit install-shell-functions alone (see
+    # refresh_shell_functions).
+    if [ "${_isf_file_only:-false}" = "true" ]; then
+        return 0
+    fi
+
     # Use '.' not 'source' -- POSIX portable
     _isf_source_line=". \"${_isf_file}\""
 
@@ -2467,6 +2537,37 @@ SNIPPET
     if [ "$_isf_wrote" = "true" ]; then
         log_info "Helpers wired into: ${_isf_wrote_files}"
         log_info "Open a new terminal (or run:  . ${_isf_file}  ) to activate ${BASILISK_VOCAB_HAIL_TERM:-rmax}/${BASILISK_VOCAB_HAIL_GUI:-grmax}"
+    fi
+}
+
+# =============================================================================
+# THE SHELL HELPERS AT `up' (2026-12-03)
+#
+# install-shell-functions writes the helpers file under
+# ~/.config/skewed-emacs and adds a line sourcing it to the shell's rc
+# files.  `up' used to do both at every start, so merely trying the stack
+# edited the home directory of someone who had asked for nothing of the
+# kind.  Now `up' keeps an EXISTING helpers file current (it names this
+# clone and changes with this script) and touches no rc file; a host with
+# no helpers file is told how to ask for them.
+# =============================================================================
+refresh_shell_functions() {
+    _rsf_term="${BASILISK_VOCAB_HAIL_TERM:-rmax}"
+    _rsf_gui="${BASILISK_VOCAB_HAIL_GUI:-grmax}"
+    if [ "$_rsf_term" != "rmax" ] || [ "$_rsf_gui" != "grmax" ]; then
+        _rsf_file="${HOME}/.config/skewed-emacs/shell-functions-${_rsf_term}.sh"
+    else
+        _rsf_file="${HOME}/.config/skewed-emacs/shell-functions.sh"
+    fi
+    SHELL_HELPERS_FILE="$_rsf_file"
+    SHELL_HELPERS_CHANGED=false
+    if [ -f "$_rsf_file" ]; then
+        SHELL_HELPERS_INSTALLED=true
+        _isf_file_only=true
+        install_shell_functions
+        _isf_file_only=false
+    else
+        SHELL_HELPERS_INSTALLED=false
     fi
 }
 
@@ -2548,6 +2649,10 @@ show_skew_welcome() {
     if [ "$SHELL_HELPERS_CHANGED" = "true" ]; then
         # shellcheck disable=SC2059  (vocab values are printf formats)
         printf "%b\n" "  ${BLUE}$(printf "${BASILISK_VOCAB_HAIL_ACTIVATE:-(just written: open a new terminal, or run  . %s  to have them in this one)}" "${SHELL_HELPERS_FILE}")${NC}"
+    fi
+    if [ "${SHELL_HELPERS_INSTALLED:-true}" = "false" ]; then
+        # shellcheck disable=SC2059  (vocab values are printf formats)
+        printf "%b\n" "  ${YELLOW}$(printf "${BASILISK_VOCAB_HAIL_INSTALL:-(%s and %s are not installed in this shell: ./%s install-shell-functions adds them, writing ~/.config/skewed-emacs and one line in your shell rc files)}" "${_ssw_term}" "${_ssw_gui}" "${SCRIPT_NAME}")${NC}"
     fi
     echo ""
     echo "${BASILISK_VOCAB_MCP_HEAD:-Hailing frequencies for AI clients (MCP registries, written to mcp/)}"
@@ -2654,7 +2759,7 @@ main() {
             _up_rc=$?
 
             if [ "$_up_daemon" = "false" ]; then
-                install_shell_functions
+                refresh_shell_functions
                 [ "$_up_rc" -eq 0 ] && show_skew_welcome
             fi
             # Propagate validation failure (systemd oneshot units watch

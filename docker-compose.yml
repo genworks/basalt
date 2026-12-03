@@ -26,9 +26,10 @@ services:
     container_name: ${BASILISK_PREFIX:-}${BASILISK_CREW_READY_ROOM:-ready-room}
     hostname: ready-room
     labels:
-      basilisk.post: "captain"
-      basilisk.module: "ready-room"
-      basilisk.requires: "readymax"
+      - "autoheal.${COMPOSE_PROJECT_NAME:-default}=true"
+      - "basilisk.post=captain"
+      - "basilisk.module=ready-room"
+      - "basilisk.requires=readymax"
     restart: unless-stopped
     stdin_open: true
     tty: true
@@ -59,6 +60,10 @@ services:
       - /tmp/.X11-unix:/tmp/.X11-unix:rw
       - ${EMACS_LOCAL_SRC:-/nonexistent}/.emacs-local:/home/emacs-user/.emacs-local:ro
       - ${EMACS_LOCAL_SRC:-/nonexistent}/.emacs-local-early:/home/emacs-user/.emacs-local-early:ro
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 1048576
     networks:
       - ship
     healthcheck:
@@ -73,9 +78,10 @@ services:
     container_name: ${BASILISK_PREFIX:-}${BASILISK_CREW_BRIDGE:-bridge}
     hostname: bridge
     labels:
-      basilisk.post: "first-officer"
-      basilisk.module: "bridge"
-      basilisk.requires: "gendl"
+      - "autoheal.${COMPOSE_PROJECT_NAME:-default}=true"
+      - "basilisk.post=first-officer"
+      - "basilisk.module=bridge"
+      - "basilisk.requires=gendl"
     restart: unless-stopped
     stdin_open: true
     tty: true
@@ -95,6 +101,10 @@ services:
         target: /projects
         bind:
           create_host_path: true
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 1048576
     networks:
       - ship
     healthcheck:
@@ -109,9 +119,10 @@ services:
     container_name: ${BASILISK_PREFIX:-}${BASILISK_CREW_ENGINE_ROOM:-engine-room}
     hostname: engine-room
     labels:
-      basilisk.post: "ships-engineer"
-      basilisk.module: "engine-room"
-      basilisk.requires: "gendl"
+      - "autoheal.${COMPOSE_PROJECT_NAME:-default}=true"
+      - "basilisk.post=ships-engineer"
+      - "basilisk.module=engine-room"
+      - "basilisk.requires=gendl"
     restart: unless-stopped
     stdin_open: true
     tty: true
@@ -131,6 +142,10 @@ services:
         target: /projects
         bind:
           create_host_path: true
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 1048576
     networks:
       - ship
     healthcheck:
@@ -145,8 +160,9 @@ services:
     container_name: ${BASILISK_PREFIX:-}${BASILISK_CREW_SICK_BAY:-sick-bay}
     hostname: sick-bay
     labels:
-      basilisk.post: "doctor"
-      basilisk.module: "sick-bay"
+      - "autoheal.${COMPOSE_PROJECT_NAME:-default}=true"
+      - "basilisk.post=doctor"
+      - "basilisk.module=sick-bay"
     restart: unless-stopped
     stdin_open: true
     tty: true
@@ -163,6 +179,10 @@ services:
         bind:
           create_host_path: true
       - /var/run/docker.sock:/var/run/docker.sock
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 1048576
     networks:
       - ship
 
@@ -171,10 +191,11 @@ services:
     container_name: ${BASILISK_PREFIX:-}${BASILISK_CREW_MUSEUM_CHAMBER:-museum-chamber}
     hostname: museum-chamber
     labels:
-      basilisk.post: "museum-curator"
-      basilisk.module: "museum-chamber"
-      basilisk.requires: "museum keeping"
-      basilisk.unhurried: "true"
+      - "autoheal.${COMPOSE_PROJECT_NAME:-default}=true"
+      - "basilisk.post=museum-curator"
+      - "basilisk.module=museum-chamber"
+      - "basilisk.requires=museum keeping"
+      - "basilisk.unhurried=true"
     restart: unless-stopped
     stdin_open: true
     tty: true
@@ -184,5 +205,9 @@ services:
     environment:
       - TZ=${TZ:-Etc/UTC}
       - GENDL_LISPLY_SECRET_FILE=${GENDL_LISPLY_SECRET_FILE:-}
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 1048576
     networks:
       - ship

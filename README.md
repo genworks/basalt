@@ -75,15 +75,25 @@ PROJECTS_DIR=/path/to/projects ./basilisk up
 
 A first `up` also leaves a few deliberate marks in the galaxy:
 
-- `rmax` and `grmax` suddenly become powerful incantations in this
-  galaxy --- anyone uttering them gets connected directly and
-  immediately to the Captain's scroll.
-  
+- `rmax` and `grmax` become powerful incantations in this galaxy ---
+  anyone uttering them gets connected directly and immediately to the
+  Captain's scroll --- once you ask for them:
+  `./basilisk install-shell-functions` writes them ashore (a helpers
+  file under `~/.config/skewed-emacs/` and one line sourcing it in your
+  shell's rc files), and every `up` after that keeps the helpers file
+  current.  A bare `up` writes neither, and says how to ask.
+
 - Cyborg wormholes are placed both inside and outside the ship:
   `~/.claude/`, `~/.gemini/`, `~/.codex/` and `~/.grok/` that appear
   onboard, and `claude_desktop_config.json` that gives wormhole access
   to cyborgs from across not only this galaxy but from alien galaxies
-  as well.
+  as well.  The credential papers in those chests are stowed aboard
+  the ready room by this ship's articles; an empty placeholder is made
+  ashore for any that is missing, and only for papers some articles
+  actually stow.  A crew entry may mark a cargo bay
+  `:opt-in "VAR"` instead: that bay is then generated into
+  `generated/opt-in-VAR.yml` and stowed only while `VAR` is set
+  (`VAR=1 ./basilisk up`, or pinned in `systemd/host.env`).
 
 - If your galaxy already carries a `~/.claude.json` scroll that
   routes through some `mcp/mcp-exec` whose pouch has since vanished
@@ -110,7 +120,7 @@ A first `up` also leaves a few deliberate marks in the galaxy:
 | `emacs` | step straight into the ready room, to the Captain's console |
 | `pull` | fetch missing residences (`PULL_ALWAYS=1` for fresh ones) |
 | `config` | the vat's merged instructions, as they would run |
-| `install-shell-functions` | (re)write the `rmax`/`grmax` hailing calls ashore |
+| `install-shell-functions` | (re)write the `rmax`/`grmax` hailing calls ashore, and wire them into your shell's rc files |
 | `clean` | break the ship down to nothing — asks first |
 
 Variant switches (`--lite`, `--default`, `--tui`, `--gui`, `--full`)
@@ -161,6 +171,17 @@ in `systemd/host.env` (`BASILISK_PORT_OFFSET=100`) to make it stick.
 Each ship's `mcp/install-claude-code-config` and
 `mcp/install-claude-desktop-config` add only that ship's rooms to the
 cyborg scrolls and leave the other ship's in place.
+
+Every room wears the label `autoheal.<compose project>=true`, so a
+Doctor whose `AUTOHEAL_CONTAINER_LABEL` names that same label revives
+his own ship's rooms and leaves the other ship's to their own Doctor.
+This ship's Doctor still watches `all`: an overlay's rooms wear the
+label only once their stack repository is generated again.
+
+A published port whose host side the articles write as
+`"${BIND_ADDRESS:-127.0.0.1}:<port>"` binds where `BIND_ADDRESS` says
+(`generate-env.sh` records it in `.env`; pin it in `systemd/host.env`
+like the offset).
 
 ## Coming aboard
 

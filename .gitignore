@@ -130,6 +130,11 @@ generated/*-services-init.cl
 generated/corpora/
 generated/*-chart-locker.tsv
 
+# An overlay's opt-in fittings, carried in by <host>-stack/install like
+# its ledger.  The base's own generated/opt-in-*.yml are yard output and
+# stay tracked.
+generated/*-opt-in-*.yml
+
 # ==============================================================================
 # Build artifacts & caches
 # ==============================================================================
