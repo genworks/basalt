@@ -894,8 +894,22 @@ index_mount_corpora() {
 # when nothing is stale (the normal case), and it replaces the file
 # atomically after a backup -- that file also holds live Claude Code state,
 # so it is never rewritten wholesale from a stale read.
+#
+# HOST_MCP_REFRESH (2026-12-03), from the environment, else .env, turns it
+# off: 0, false, no or off, and nothing reads or writes ~/.claude.json.
+# Unset or empty means on, as before.  A stack whose generate-env.sh
+# records HOST_MCP_REFRESH=0 leaves the home directory's Claude Code
+# registry to its owner unless asked.
 # =============================================================================
 refresh_host_claude_mcp() {
+    _hcm_on="${HOST_MCP_REFRESH:-}"
+    if [ -z "$_hcm_on" ] && [ -f "${SCRIPT_DIR}/.env" ]; then
+        _hcm_on="$(sed -n 's/^HOST_MCP_REFRESH=//p' "${SCRIPT_DIR}/.env" | tail -1)"
+    fi
+    case "$_hcm_on" in
+        0|[Ff][Aa][Ll][Ss][Ee]|[Nn][Oo]|[Oo][Ff][Ff]) return 0 ;;
+    esac
+
     _hcm_file="${HOME}/.claude.json"
     [ -f "$_hcm_file" ] || return 0
 

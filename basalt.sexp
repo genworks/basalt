@@ -231,6 +231,11 @@
            :remote (:kind :metrics
                     :path "/eyes-only-metrics/skewed-emacs"
                     :alert-mb 2000))
+   ;; No memory cap unless CONSOLE_MEM_LIMIT names one (4g, say); 0,
+   ;; the default, means none.  ENGINE_MEM_LIMIT does the same for
+   ;; each engine.  A cap suits a shared or small host; a large model
+   ;; in an engine may need more than a guess would allow.
+   :mem-limit "${CONSOLE_MEM_LIMIT:-0}"
    :healthcheck (:endpoint "/lisply/ping-lisp" :interval "30s"))
 
   ;; The CCL engine: the interactive engine that assists the console
@@ -257,6 +262,7 @@
    :probe (:remote (:kind :metrics
                     :path "/eyes-only-metrics/gendl-ccl"
                     :alert-mb 1200))
+   :mem-limit "${ENGINE_MEM_LIMIT:-0}"
    :healthcheck (:endpoint "/lisply/ping-lisp" :interval "72s"))
 
   ;; The SBCL engine: Gendl on SBCL.
@@ -269,6 +275,7 @@
    :ports ((:name "http" :host "${BIND_ADDRESS:-127.0.0.1}:${GENDL_SBCL_HOST_PORT:-29080}" :container 9090)
            (:name "swank" :container 4210))
    :mcp t
+   :mem-limit "${ENGINE_MEM_LIMIT:-0}"
    :healthcheck (:endpoint "/lisply/ping-lisp" :interval "90s"))
 
   ;; The monitor watches for hung services (added 2026-07-26, after a

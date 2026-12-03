@@ -63,12 +63,14 @@ Outside them it changes the host only in these ways:
   setup*, below), an empty placeholder is created for each AI-tool
   credential file the console mounts that is missing, since Docker
   would mount a directory in its place.
-- If a `~/.claude.json` already routes MCP through some
-  `mcp/mcp-exec` that no longer exists on disk (a moved or deleted
-  clone), that entry is re-pointed at this clone's copy; entries
-  routing through another live clone are left alone, so two
+- With `HOST_MCP_REFRESH=1`, if a `~/.claude.json` already routes MCP
+  through some `mcp/mcp-exec` that no longer exists on disk (a moved
+  or deleted clone), that entry is re-pointed at this clone's copy;
+  entries routing through another live clone are left alone, so two
   deployments can share the file (a backup is kept; nothing else in
-  the file is touched).
+  the file is touched).  By default `up` leaves the file alone;
+  `mcp/install-claude-code-config` adds this deployment's servers to
+  it when you ask.
 
 
 ## Commands
@@ -197,6 +199,8 @@ Basalt, a laptop or a cloud VM driven by an AI agent included:
 | the host's AI-tool credentials | not mounted | `AI_CREDENTIALS=1` mounts them into the console (below) |
 | image registry for the console and engines | `registry.gitlab.genworks.com` | `IMAGE_REGISTRY=docker.io` pulls the same images from Docker Hub, where anonymous pulls are rate-limited per address |
 | the monitor | restarts this deployment's unhealthy services only | see *The monitor*, below |
+| memory | no cap | `CONSOLE_MEM_LIMIT=4g` caps the console, `ENGINE_MEM_LIMIT=8g` each engine |
+| `~/.claude.json` | never touched by `up` | `HOST_MCP_REFRESH=1` lets `up` repair entries a moved clone left behind |
 
 Each setting is read from the environment at every `./basalt up` and
 recorded in the generated `.env`; put it in `systemd/host.env` to keep
@@ -207,11 +211,12 @@ AI_CREDENTIALS=1 IMAGE_REGISTRY=docker.io ./basalt up
 ```
 
 **Ports.** None of the published ports asks for authentication, and
-the engines evaluate any Lisp they are sent.  On WSL2 a port bound to
-`127.0.0.1` still answers `localhost` in the Windows browser and the
-Windows MCP clients.  Open the ports to a network only if you trust
-everyone on it, and then with a shared secret (*Requiring a shared
-secret*, above).  The MCP registries reach the services through
+the engines evaluate any Lisp they are sent (`/lisply/lisp-eval`), so
+an engine port reachable from a network runs that network's code.  On
+WSL2 a port bound to `127.0.0.1` still answers `localhost` in the
+Windows browser and the Windows MCP clients.  Open the ports to a
+network only if you trust everyone on it, and then with a shared
+secret (*Requiring a shared secret*, below).  The MCP registries reach the services through
 `docker compose exec`, not through these ports.
 
 **AI-tool credentials.** With `AI_CREDENTIALS` on, the console mounts
