@@ -166,6 +166,14 @@
            (:name "webterm" :container 6942 :host "${BIND_ADDRESS:-127.0.0.1}:${TTYD_HOST_PORT:-6942}"))
    :environment (("WEBTERM" . "${WEBTERM:-ttyd}")
                  ("WEBTERM_PORT" . "6942")
+                 ;; The web terminal asks for a login (ttyd -c), made per
+                 ;; deployment by generate-env.sh: a page in a browser on
+                 ;; this machine reaches 127.0.0.1 too, and ttyd's
+                 ;; WebSocket is not held to the same-origin rule.
+                 ;; WEBTERM_ARGS adds flags of the operator's own.  (Not
+                 ;; a required variable: every compose command reads
+                 ;; this file, `down' on an .env from before included.)
+                 ("WEBTERM_ARGS" . "${WEBTERM_CREDENTIAL:+-c ${WEBTERM_CREDENTIAL}} ${WEBTERM_ARGS:-}")
                  ("TERM" . "xterm-256color")
                  ("COLORTERM" . "truecolor")
                  ;; where the search corpora are mounted (below)

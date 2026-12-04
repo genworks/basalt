@@ -191,6 +191,35 @@ NETWORK_NAME="$(printf '%s' "$BASILISK_SHIP" | tr 'A-Z' 'a-z')"
 
 _off() { echo $(( $1 + BASILISK_PORT_OFFSET )); }
 
+# EVERY DEPLOYMENT GETS SECRETS OF ITS OWN (2026-12-04), made here at the
+# first up and kept in the projects directory's .secrets/, never printed
+# and never committed (the projects directory is the deployment's own).
+# A web page in a browser on this machine can reach 127.0.0.1 -- a
+# cross-site POST, or DNS rebinding -- so the ports need more than the
+# bind address:
+#   lisply-secret        every /lisply endpoint but the ping requires it
+#                        (X-Lisply-Secret); the engines and the console
+#                        read it through GENDL_LISPLY_SECRET_FILE, and
+#                        every MCP route hands the wrapper the same file.
+#   webterm-credential   user:password for the console's web terminal
+#                        (ttyd -c), so a page cannot type into it.
+# An existing file is kept, so a secret of your own stays yours.
+_mint_secret() {
+    od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'
+}
+if [ ! -d "$PROJECTS_DIR/.secrets" ]; then
+    mkdir -p "$PROJECTS_DIR/.secrets" && chmod 701 "$PROJECTS_DIR/.secrets"
+fi
+if [ ! -s "$PROJECTS_DIR/.secrets/lisply-secret" ]; then
+    ( umask 077; _mint_secret 32 > "$PROJECTS_DIR/.secrets/lisply-secret" ) \
+        && echo "Created this deployment's lisply secret: .secrets/lisply-secret in the projects directory"
+fi
+if [ ! -s "$PROJECTS_DIR/.secrets/webterm-credential" ]; then
+    ( umask 077; printf 'basalt:%s\n' "$(_mint_secret 12)" > "$PROJECTS_DIR/.secrets/webterm-credential" ) \
+        && echo "Created the web terminal's login: .secrets/webterm-credential in the projects directory"
+fi
+WEBTERM_CREDENTIAL="$(head -1 "$PROJECTS_DIR/.secrets/webterm-credential" 2>/dev/null)"
+
 # The lisply secret is THIS host's decision, made at every up: the rooms
 # are pointed at it (the compose line GENDL_LISPLY_SECRET_FILE=${...:-})
 # only when the galaxy holds a non-empty .secrets/lisply-secret.  Empty
@@ -253,6 +282,11 @@ DOCKER_NETWORK_NAME=$NETWORK_NAME
 # Where the rooms find the lisply secret; empty when this host has none
 GENDL_LISPLY_SECRET_FILE=$LISPLY_SECRET_FILE_LINE
 
+# The console's web terminal login (user:password), from
+# .secrets/webterm-credential in the projects directory; this file is
+# therefore readable by its owner only
+WEBTERM_CREDENTIAL=$WEBTERM_CREDENTIAL
+
 # Published host ports, offset by BASILISK_PORT_OFFSET.  An inherited
 # value wins, same precedence as EMACS_IMAGE_VARIANT above, because
 # these defaults are DEV ports: a ship whose Transporter Chief fronts
@@ -299,6 +333,7 @@ $EMACS_LOCAL_LINE
 TZ=$HOST_TZ
 
 EOF
+chmod 600 .env
 
 # Opt-in fittings: generated/*opt-in-<VAR>.yml, added to every compose
 # invocation only while VAR is on (compose-dev, OPT-IN COMPOSE FILES).

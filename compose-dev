@@ -2702,6 +2702,8 @@ show_skew_welcome() {
     printf "%b\n" "  \`${_ssw_gui}\`  ${BLUE}-- graphical emacsclient (opens new window)${NC}"
     if [ -n "$_ssw_web" ]; then
         printf "%b\n" "  http://localhost:${_ssw_web}  ${BLUE}-- ${BASILISK_VOCAB_HAIL_WEB_DESC:-the same console in a browser (ttyd)}${NC}"
+        # the login generate-env.sh made (user:password, never printed)
+        printf "%b\n" "    ${BLUE}(log in with the user:password in ${PROJECTS_DIR:-the projects directory}/.secrets/webterm-credential)${NC}"
     fi
     printf "%b\n" "  \`${_ssw_term} @<instance>\` ${BLUE}-- ${BASILISK_VOCAB_HAIL_INSTANCE_DESC:-reach another ship on this box}${NC}"
     # eskew/egskew are written only beside the yard's own calls

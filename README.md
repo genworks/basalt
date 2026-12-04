@@ -35,7 +35,7 @@ a deployment exactly this:
 | what | to whom | note |
 |---|---|---|
 | the projects directory (`~/projects`, or `PROJECTS_DIR`), read-write, at `/projects` | every container | the shared working tree, and the deployment's one way into the base camp's files; point `PROJECTS_DIR` at a directory holding only what the deployment should see |
-| published ports, bound to `127.0.0.1`: web terminal 6942, CCL engine 19080, SBCL engine 29080 | anyone on this machine | none asks for authentication, and the engines evaluate any Lisp they are sent |
+| published ports, bound to `127.0.0.1`: web terminal 6942, CCL engine 19080, SBCL engine 29080 | anyone on this machine, and any web page open in a browser on it | the web terminal asks for this deployment's login, and the endpoints that evaluate Lisp for this deployment's secret (*From a browser on this machine*, below); the engines' web applications ask for nothing |
 | outbound network, and the deployment's own Docker network | every container | its services reach each other on it by hostname |
 | `~/.emacs-local` and `~/.emacs-local-early`, read-only | the console | only when `~/.emacs-local` exists; `EMACS_LOCAL_SRC=off` leaves them out |
 
@@ -51,6 +51,26 @@ banner), so a container can change the scripts you later run on the
 base camp with your own Docker access, `./basalt` among them. Check
 `git status` in the clone before you run it again if you let anything
 untrusted work in a deployment.
+
+**From a browser on this machine.** Binding to `127.0.0.1` keeps
+other machines out, not the web pages you open: a page can send
+requests to `127.0.0.1` itself (a cross-site POST), or through a name
+of its own that it re-points at `127.0.0.1` (DNS rebinding). So at its
+first `up` each deployment makes two secrets in `.secrets/` in its
+projects directory, kept from then on and never printed:
+
+- `lisply-secret`: every Lisply endpoint of the engines and the
+  console (`/lisply/...`, `lisp-eval` among them) but the ping
+  answers only to a request carrying it (the `X-Lisply-Secret`
+  header). Every MCP route this deployment writes sends it.
+- `webterm-credential`: the web terminal's login, `basalt:<password>`.
+
+What protects the Lisply endpoints is the secret alone: a page cannot
+know it, and it cannot send the custom header cross-site at all
+without a CORS preflight, which the engines and the console never
+approve. Still open to such a page: the Gendl web applications the
+engines serve on 19080 and 29080 (everything outside `/lisply`), which
+take no secret, and the Lisply ping, which answers only `pong`.
 
 Each opt-in is an environment variable, read at every `./basalt up`
 (put it in `systemd/host.env` to keep it); on means any value but
@@ -230,7 +250,7 @@ Ways in for a human user:
 |---|---|
 | `rmacs` | the console, in your current terminal (after `./basalt install-shell-functions`) |
 | `grmacs` | the console in a graphical frame, with `X11` on (falls back to the terminal without it, or without a display) |
-| the web terminal | a terminal in your browser: `http://localhost:6942` |
+| the web terminal | a terminal in your browser: `http://localhost:6942`, logging in as `basalt` with the password after the colon in `.secrets/webterm-credential` in the projects directory (`cat ~/projects/.secrets/webterm-credential`) |
 | `./basalt emacs` | the console, without the shell helpers |
 
 Detach from `rmacs`/`grmacs` with `ctrl-^`.
@@ -298,14 +318,14 @@ with others may be refused (HTTP 429, "too many requests").  Either
 set `IMAGE_REGISTRY` to a registry that carries the same images, a
 mirror of your own say.
 
-**Ports.** None of the published ports asks for authentication, and
-the engines evaluate any Lisp they are sent (`/lisply/lisp-eval`), so
-an engine port reachable from a network runs that network's code.  On
-WSL2 a port bound to `127.0.0.1` still answers `localhost` in the
-Windows browser and the Windows MCP clients.  Open the ports to a
-network only if you trust everyone on it, and then with a shared
-secret (*Requiring a shared secret*, below).  The MCP registries reach the services through
-`docker compose exec`, not through these ports.
+**Ports.** The engines evaluate any Lisp a request carrying the
+deployment's secret sends them (`/lisply/lisp-eval`), and their web
+applications answer anyone, so an engine port reachable from a
+network serves that network.  On WSL2 a port bound to `127.0.0.1`
+still answers `localhost` in the Windows browser and the Windows MCP
+clients.  Open the ports to a network only if you trust everyone on
+it (*The shared secret*, below).  The MCP registries reach the
+services through `docker compose exec`, not through these ports.
 
 **AI-tool credentials.** With `AI_CREDENTIALS` on, the console mounts
 `~/.claude/.credentials.json`, `~/.gemini/google_accounts.json`,
@@ -360,17 +380,26 @@ point `PROJECTS_DIR` at a directory holding only what the deployment
 should see.  Keep this clone in it as `basalt/`: the console reads its
 search corpora and banner from there.
 
-**Requiring a shared secret.** Put a secret in `.secrets/lisply-secret`
-in the projects directory (beside `basalt/`) before `./basalt up`, and
-the engines and the console answer their Lisply endpoints only to a
-client that sends it; every MCP launcher this deployment writes sends
-it, and a changed secret takes effect on the next request, with no
-restart. Each `up` gives the file to the docker group at mode 640, so a
-service that runs under its own user (the proxy's) can read it through
-its group membership; a service that cannot read the secret refuses
-every request. Without the file the endpoints are open as before, which
-is safe only while no service's port is reachable beyond your own
-machine.
+**The shared secret.** `.secrets/lisply-secret` in the projects
+directory (beside `basalt/`) is made at the first `./basalt up` when
+it is missing, and a secret you put there first is kept. The engines
+and the console answer their Lisply endpoints, the ping aside, only to
+a client that sends it; every MCP launcher this deployment writes
+sends it, and a changed secret takes effect on the next request, with
+no restart. Each `up` gives the file to the docker group at mode 640,
+so a service that runs under its own user (the proxy's) can read it
+through its group membership; a service that cannot read the secret
+refuses every request. A client of your own sends it as the
+`X-Lisply-Secret` header:
+
+```bash
+curl -H "X-Lisply-Secret: $(cat ~/projects/.secrets/lisply-secret)" \
+     -d '{"code": "(+ 1 2)"}' http://localhost:19080/lisply/lisp-eval
+```
+
+`.secrets/webterm-credential` beside it holds the web terminal's
+login (`basalt:<password>`), made the same way; delete it and `up`
+again for a new password.
 
 
 ## The configuration, and the generated files

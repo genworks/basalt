@@ -41,6 +41,7 @@ services:
       - START_HTTP=true
       - 'WEBTERM=${WEBTERM:-ttyd}'
       - 'WEBTERM_PORT=6942'
+      - 'WEBTERM_ARGS=${WEBTERM_CREDENTIAL:+-c ${WEBTERM_CREDENTIAL}} ${WEBTERM_ARGS:-}'
       - 'TERM=xterm-256color'
       - 'COLORTERM=truecolor'
       - 'LISPLY_SEARCH_CORPORA=/lisply/corpora'
