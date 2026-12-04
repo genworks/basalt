@@ -15,10 +15,63 @@ AI agents over MCP.
 A standard deployment runs an interactive **console** (Emacs, with
 MCP and HTTP endpoints), two **engine services** (Gendl on CCL and on
 SBCL: Common Lisp computation and geometry, reachable over HTTP,
-MCP, and SLIME/Swank), and a **monitor** (autoheal). Users and agents
-address any service by its hostname. The whole set is declared in one
-file, `basalt.sexp`, and every other configuration file is generated
-from it.
+MCP, and SLIME/Swank). Each service restarts itself when its
+healthcheck keeps failing; a **monitor** (autoheal) that does the same
+from outside is available as an opt-in. Users and agents address any
+service by its hostname. The whole set is declared in one file,
+`basalt.sexp`, and every other configuration file is generated from
+it.
+
+
+## What a default deployment can touch
+
+In Basalt's terms the host is a **base camp** (everything outside
+Docker: the host's files, its display, its users and their tools)
+plus a **mountain** (the Docker engine, with all its containers,
+networks and volumes). Each deployment is a **cave**: one compose
+stack up in the mountain. With nothing opted in, `./basalt up` gives
+a deployment exactly this:
+
+| what | to whom | note |
+|---|---|---|
+| the projects directory (`~/projects`, or `PROJECTS_DIR`), read-write, at `/projects` | every container | the shared working tree, and the deployment's one way into the base camp's files; point `PROJECTS_DIR` at a directory holding only what the deployment should see |
+| published ports, bound to `127.0.0.1`: web terminal 6942, CCL engine 19080, SBCL engine 29080 | anyone on this machine | none asks for authentication, and the engines evaluate any Lisp they are sent |
+| outbound network, and the deployment's own Docker network | every container | its services reach each other on it by hostname |
+| `~/.emacs-local` and `~/.emacs-local-early`, read-only | the console | only when `~/.emacs-local` exists; `EMACS_LOCAL_SRC=off` leaves them out |
+
+Nothing else: no Docker socket, no privileged mode, no added
+capabilities or devices, no host network or PID namespace, no X11
+display, and nothing else from your home directory. A service that
+hangs is restarted from inside its own container (*Recovery*, below),
+so no container needs any control of Docker.
+
+One thing to know about the projects directory: this clone lives in
+it (as `basalt/`, where the console reads its search corpora and its
+banner), so a container can change the scripts you later run on the
+base camp with your own Docker access, `./basalt` among them. Check
+`git status` in the clone before you run it again if you let anything
+untrusted work in a deployment.
+
+Each opt-in is an environment variable, read at every `./basalt up`
+(put it in `systemd/host.env` to keep it); on means any value but
+empty, `0`, `false`, `no` or `off`:
+
+| opt-in | what it grants |
+|---|---|
+| `AI_CREDENTIALS=1` | the console reads and writes the AI tools' credential files in your home directory (*AI-tool credentials*, below) |
+| `X11=on` | the console mounts the base camp's X11 socket directory, so `grmacs` can open a window: a cave reaching down into the base camp's display. Any process in the console can then read the keystrokes and the screen of your desktop session and type into its windows |
+| `AUTOHEAL=on` | the monitor holds the Docker socket, the controls of the whole mountain, every cave on this host included. Through it the base camp is reached too, since a container started through the socket can mount the base camp's files as root: whoever controls the monitor's image controls the host (*The monitor*, below) |
+| `BIND_ADDRESS=0.0.0.0` | publishes the ports on every IPv4 address, to the network and beyond |
+| `HOST_MCP_REFRESH=1` | `up` may repair entries in `~/.claude.json` that a moved clone left behind |
+
+To check what a deployment is given, with the settings in force:
+
+```bash
+./basalt config     # the merged compose configuration, exactly as Docker receives it
+```
+
+Every `./basalt` command (`status` among them) also starts by listing
+the compose files in force, each opt-in file marked on or off.
 
 
 ## Starting a deployment
@@ -59,8 +112,8 @@ Outside them it changes the host only in these ways:
   `~/.config/skewed-emacs/` and adds a line sourcing them to your
   shell's rc files.  Every `up` after that keeps them current; `up`
   on its own installs nothing.
-- With `AI_CREDENTIALS` on (see *Running Basalt outside a development
-  setup*, below), an empty placeholder is created for each AI-tool
+- With `AI_CREDENTIALS` on (see *What a default deployment can
+  touch*, above), an empty placeholder is created for each AI-tool
   credential file the console mounts that is missing, since Docker
   would mount a directory in its place.
 - With `HOST_MCP_REFRESH=1`, if a `~/.claude.json` already routes MCP
@@ -122,23 +175,48 @@ git pull
 
 ### Several deployments on one host
 
+Any number of deployments (caves) can share one host (the mountain),
+and since none holds the Docker socket by default, none can control
+another's containers.  Give each further deployment a clone of its
+own, in a projects directory of its own, and pin its settings in that
+clone's `systemd/host.env`, which every `./basalt` command reads:
+
 ```bash
-BASILISK_INSTANCE=alpha BASILISK_PORT_OFFSET=100 ./basalt up
+mkdir -p ~/caves/two && cd ~/caves/two
+git clone https://github.com/genworks/basalt && cd basalt
+cat > systemd/host.env <<EOF
+PROJECTS_DIR=$HOME/caves/two
+BASILISK_INSTANCE=two
+BASILISK_PORT_OFFSET=100
+NETWORK_IPV4_SUBNET=172.29.0.0/16
+NETWORK_IPV6_SUBNET=fd00:ba5a:0:0:2::/80
+EOF
+./basalt up
 ```
 
-Each instance gets its own generated name, network, and ports.
-Within any instance the services keep their declared hostnames
-(`console` resolves to that instance's console), so nothing configured
-against a service name needs to know which instance it runs in. To
-reach a second instance's console from the host, name it with a
-leading @-argument: `rmacs @alpha`.
+| setting | keeps apart |
+|---|---|
+| `PROJECTS_DIR` | the files: each deployment sees only its own projects directory (the clone sits in it as `basalt/`) |
+| `BASILISK_INSTANCE` | the compose project (`basalt-two`) and the container names (`two-` prefix); every clone is named `basalt`, so without it two clones would be one compose project |
+| `BASILISK_PORT_OFFSET` | the published ports (6942, 19080, 29080 plus the offset) |
+| `NETWORK_IPV4_SUBNET`, `NETWORK_IPV6_SUBNET` | the network: two networks cannot share a subnet, so pick ones no other network uses (`docker network inspect` shows theirs) |
 
-Two deployments from different clones (a Basalt beside a sibling
-stack built with the same tooling, say) need no instance name, since
-each clone is its own compose project; they need only distinct
-published ports. The offset is read from the
-environment at every `up` and written into `.env` afresh, so pin it
-in `systemd/host.env` (`BASILISK_PORT_OFFSET=100`) to make it stick.
+The network name is generated fresh for each deployment and every
+service wears its own project's labels, so nothing else needs
+setting; each clone's `.env` and `systemd/host.env` carry its own
+opt-ins.  Within any deployment the services keep their declared
+hostnames (`console` resolves to that deployment's console), so
+nothing configured against a service name needs to know which
+deployment it runs in.  To reach another deployment's console from
+the host, name it with a leading @-argument: `rmacs @two`.
+
+The systemd units are named `basalt.*`, one set per host, so start
+further deployments with `./basalt up` (or units of your own).
+
+`BASILISK_INSTANCE` with `BASILISK_PORT_OFFSET` alone also runs a
+second instance from the same clone, but the instances then share the
+clone's projects directory and its generated `.env`, which holds only
+the settings of the last `up`.
 Each clone's `mcp/install-claude-code-config` and
 `mcp/install-claude-desktop-config` add only that deployment's
 servers to the client registries and leave the other's in place.
@@ -151,7 +229,7 @@ Ways in for a human user:
 | way in | how |
 |---|---|
 | `rmacs` | the console, in your current terminal (after `./basalt install-shell-functions`) |
-| `grmacs` | the console in a graphical frame (falls back to the terminal without a display) |
+| `grmacs` | the console in a graphical frame, with `X11` on (falls back to the terminal without it, or without a display) |
 | the web terminal | a terminal in your browser: `http://localhost:6942` |
 | `./basalt emacs` | the console, without the shell helpers |
 
@@ -197,8 +275,9 @@ Basalt, a laptop or a cloud VM driven by an AI agent included:
 |---|---|---|
 | published ports: web terminal (6942), CCL engine (19080), SBCL engine (29080) | bound to `127.0.0.1`, reachable from this machine only | `BIND_ADDRESS=0.0.0.0` publishes them on every IPv4 address |
 | the host's AI-tool credentials | not mounted | `AI_CREDENTIALS=1` mounts them into the console (below) |
+| the host's X11 display | not mounted | `X11=on` mounts its socket directory into the console, for `grmacs` windows |
 | image registry for the console and engines | `docker.io` (Docker Hub) | `IMAGE_REGISTRY=<registry>` pulls the same `genworks/` images from another registry (below) |
-| the monitor | restarts this deployment's unhealthy services only | see *The monitor*, below |
+| the monitor | not running; each service restarts itself | `AUTOHEAL=on` runs it, with the Docker socket (*The monitor*, below) |
 | memory | no cap | `CONSOLE_MEM_LIMIT=4g` caps the console, `ENGINE_MEM_LIMIT=8g` each engine |
 | `~/.claude.json` | never touched by `up` | `HOST_MCP_REFRESH=1` lets `up` repair entries a moved clone left behind |
 
@@ -207,7 +286,7 @@ recorded in the generated `.env`; put it in `systemd/host.env` to keep
 it:
 
 ```bash
-AI_CREDENTIALS=1 CONSOLE_MEM_LIMIT=4g ./basalt up
+AI_CREDENTIALS=1 X11=on CONSOLE_MEM_LIMIT=4g ./basalt up
 ```
 
 **Images.** The console and engine images are
@@ -239,24 +318,41 @@ their tokens, so anything running in the console can read and change
 them.  Off, an agent in the console logs in for itself and keeps that
 login only as long as the container.
 
-**The monitor** (`willfarrell/autoheal`) restarts a service that fails
-its healthcheck, since a wedged process cannot recover from within.
-Every service of a deployment carries the label
+**Recovery.** A wedged process cannot recover from within, and a
+healthcheck only marks a container unhealthy.  So each service's
+healthcheck also counts its failures in a row, and at the third
+(about 90 seconds for the console, under 5 minutes for an engine) it
+ends every process in its container but docker's own init, which is
+PID 1 (`init: true`); the container exits, and its restart policy
+(`unless-stopped`) starts it again.  `SIGKILL` also ends a Lisp
+wedged past `SIGTERM`.  No container needs the Docker socket for this,
+so any number of deployments can share a host without any of them
+controlling another.  The checks `./basalt up` makes while services
+start only probe, and never end anything.
+
+**The monitor** (`willfarrell/autoheal`, pinned to release 1.2.0 by
+digest) is the older way to the same end, now an opt-in: `AUTOHEAL=on
+./basalt up` runs it, and an `up` without it takes it away again.  It
+restarts a service that fails its healthcheck from outside, through
+the Docker socket.  Every service of a deployment carries the label
 `autoheal.<compose project>=true`, and the monitor watches that label
-alone, so it leaves the host's other containers, a second deployment's
-included, to their owners.  To do its work it holds the Docker socket,
-which is the Docker API itself: the label limits what the monitor
-does, not what it could do, and whoever controls a container holding
-the socket controls every container on the host, and through them the
-host.  `./basalt stop monitor` stops it until the next `up`.
+alone.  But **the Docker socket is the controls of the whole
+mountain**: the Docker API, root on the host.  The label limits what
+the monitor does, not what it could do: whoever controls the
+monitor's image controls every container on the host, every other
+deployment's included, and through them the base camp (the host
+outside Docker), since a container started through the socket can
+mount any of the host's files as root.  Leave it off unless a service
+of yours cannot restart itself.  It mounts the socket and nothing
+else.
 
 **What each container can reach:**
 
 | container | host files | network |
 |---|---|---|
-| console | the projects directory (read-write); the host's X11 socket directory, for graphical frames; `~/.emacs-local` and `~/.emacs-local-early` (read-only) when the first exists; the AI-tool credentials when `AI_CREDENTIALS` is on | the other services by name; outbound; its web terminal on `BIND_ADDRESS` |
+| console | the projects directory (read-write); `~/.emacs-local` and `~/.emacs-local-early` (read-only) when the first exists; the AI-tool credentials when `AI_CREDENTIALS` is on; the host's X11 socket directory when `X11` is on | the other services by name; outbound; its web terminal on `BIND_ADDRESS` |
 | engine-ccl, engine-sbcl | the projects directory (read-write) | the other services by name; outbound; HTTP on `BIND_ADDRESS` |
-| monitor | the projects directory (read-write); the Docker socket | the other services by name; outbound |
+| monitor (only when `AUTOHEAL` is on) | the Docker socket, which reaches every container and file on the host | the other services by name; outbound |
 
 The projects directory (`~/projects` unless `PROJECTS_DIR` names
 another) is created if missing and is shared by every container, so

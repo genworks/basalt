@@ -273,6 +273,12 @@ GDL_NON_SMP_HOST_PORT=${GDL_NON_SMP_HOST_PORT:-$(_off 9088)}
 # inherited value wins, like the ports above.
 BIND_ADDRESS=${BIND_ADDRESS:-127.0.0.1}
 
+# The deployment network's subnets.  Two networks on one Docker engine
+# cannot share a subnet, so each further deployment names its own.  An
+# inherited value wins, like the ports above.
+NETWORK_IPV4_SUBNET=${NETWORK_IPV4_SUBNET:-172.21.0.0/16}
+NETWORK_IPV6_SUBNET=${NETWORK_IPV6_SUBNET:-fd00:ba5a::/80}
+
 # Whether \`up' re-points stale ~/.claude.json MCP entries at this clone
 # (compose-dev, HOST CLAUDE CODE MCP REGISTRY).  0 (the default here)
 # leaves the file alone; 1 lets \`up' repair entries left by a moved or

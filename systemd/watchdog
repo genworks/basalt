@@ -14,10 +14,12 @@
 #
 # WHAT THIS IS FOR, and what it deliberately is NOT
 # =================================================
-# autoheal already restarts any single container that flunks its Docker
-# healthcheck, and it does that within seconds.  This does not duplicate
-# that and must not fight it.  It covers the two failures autoheal cannot
-# see:
+# A single container that flunks its Docker healthcheck is restarted
+# already: in Basalt each service's healthcheck ends its own container
+# at the third failure and the restart policy starts it again (and the
+# autoheal monitor does the same from outside, when AUTOHEAL is on).
+# This does not duplicate that and must not fight it.  It covers the two
+# failures a healthcheck cannot see:
 #
 #   SHIP GONE      containers missing entirely -- the compose project is
 #                  partly or wholly down, so there is nothing for a
@@ -28,14 +30,15 @@
 #                  documented event-loop wedge (skewed-emacs/CLAUDE.md):
 #                  an unbounded child process blocks the single Emacs
 #                  event loop, so timers, healthcheck probes and the
-#                  lisply httpd all starve at once.  autoheal restarts the
-#                  container, but if the wedge recurs on start, the loop
+#                  lisply httpd all starve at once.  The healthcheck restarts
+#                  the container, but if the wedge recurs on start, the loop
 #                  never converges.  Recovery: down, then up.
 #
 # RESTRAINT IS THE POINT.  A watchdog that restarts a working stack is
 # worse than no watchdog:
 #   - it must see the SAME fault on two consecutive runs before acting,
-#     which gives autoheal its chance and rides out a slow start;
+#     which gives the healthcheck restart its chance and rides out a
+#     slow start;
 #   - it backs off for BACKOFF_SECS after acting, so a genuinely broken
 #     box gets a restart every half hour, not every five minutes;
 #   - it does nothing at all if the stack was never started (no state).
@@ -46,7 +49,7 @@ BASILISK_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 STATE_DIR="${BASILISK_WATCHDOG_STATE_DIR:-/var/tmp}"
 # Per yard: a Basalt beside a Basilisk on one host must not read the
 # other watchdog's fault memory.
-STATE="${STATE_DIR}/basalt-watchdog.state"
+STATE="${STATE_DIR}/basalt-watchdog${BASILISK_INSTANCE:+-$BASILISK_INSTANCE}.state"
 BACKOFF_SECS="${BASILISK_WATCHDOG_BACKOFF:-1800}"
 # The compose SERVICE name of the Captain.  This said "skewed-emacs" until
 # 2026-08-16, which was the pre-Basilisk service name; the 2026-08-15 rename
@@ -71,6 +74,13 @@ DRY=0
 log() { printf '%s basalt-watchdog: %s\n' "$(date -Is)" "$*"; }
 
 cd "$BASILISK_DIR"
+
+# The compose project ./basalt itself uses (compose-dev run_compose): the
+# clone's directory name, plus the instance when one is set.  Every clone
+# is named basalt, so without this a second deployment's watchdog would
+# watch, and rouse, the first deployment's containers.
+COMPOSE_PROJECT_NAME="$(basename "$BASILISK_DIR" | tr 'A-Z' 'a-z')${BASILISK_INSTANCE:+-$BASILISK_INSTANCE}"
+export COMPOSE_PROJECT_NAME
 
 # ---- observe ---------------------------------------------------------------
 

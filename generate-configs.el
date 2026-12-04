@@ -110,14 +110,45 @@ AUTOHEAL_CONTAINER_LABEL to this same string.  Compose v2 interpolates
 COMPOSE_PROJECT_NAME as the project (-p) in force; the fallback keeps the
 label and the monitor agreeing where it is not set.")
 
+(defun skewed--self-restart-test (probe n)
+  "A healthcheck test that runs PROBE and ends the room after N failures.
+For a healthcheck declaring :restart-after N (2026-12-04).  A
+healthcheck only MARKS a container unhealthy; this one also counts the
+failures in a row, in a file under /tmp keyed to PID 1's start time (so
+a restarted room starts from zero), and at the Nth kills every process
+in the room but PID 1 (kill -9 -1).  PID 1 must be an init that exits
+when its child does -- the room declares :init? t, and docker's tini is
+PID 1 -- so the container exits and its restart policy starts it again.
+That is the monitor's work done from inside the room, with no Docker
+socket anywhere: SIGKILL also ends a process wedged past SIGTERM (the
+CCL kernel debugger).  PROBE gets a time limit shorter than the
+healthcheck's own 3s timeout, so a hung probe is counted, not killed
+uncounted.  compose-dev's start-time validation runs the same test with
+HEALTHCHECK_PROBE_ONLY set, which probes without counting.  `$$' is
+compose's escape for a literal `$'."
+  (format (concat "if %s; then rm -f /tmp/.healthcheck-failures-*; exit 0; fi; "
+                  "[ -z \"$${HEALTHCHECK_PROBE_ONLY:-}\" ] || exit 1; "
+                  "f=/tmp/.healthcheck-failures-$$(cut -d' ' -f22 /proc/1/stat); "
+                  "n=$$(( $$(cat $$f 2>/dev/null || echo 0) + 1 )); echo $$n > $$f; "
+                  "[ $$n -lt %d ] || kill -9 -1; exit 1")
+          probe n))
+
 (defconst skewed--lisply-secret-container-path "/projects/.secrets/lisply-secret"
   "Where every room sees the lisply secret (the galaxy's projects dir is
 mounted at /projects in each).")
 
+(defvar skewed--opt-in-crew-var nil
+  "The :opt-in variable whose crew entries the compose text is for.
+nil, the compose file proper: the entries with no :opt-in of their own.
+Bound by `skewed--generate-opt-in-yamls' to a variable's name.")
+
 (defun skewed--generate-compose-yaml (config)
   "Generate docker-compose.yml content from CONFIG."
   (let* ((defaults (skewed--get-prop config :defaults))
-         (services (skewed--get-prop config :crew))
+         (services (cl-remove-if-not
+                    (lambda (svc) (equal (skewed--get-prop svc :opt-in)
+                                         skewed--opt-in-crew-var))
+                    (skewed--get-prop config :crew)))
          ;; Fallback NAME only, for a hull fitted out by hand before
          ;; the yard has minted him one: he sails under the class name.
          ;; (Every ./basilisk raise sets DOCKER_NETWORK_NAME from .ship.)
@@ -363,7 +394,10 @@ mounted at /projects in each).")
         ;; emitted here only when the GENERATING host had a secret, so
         ;; the committed compose decided for every host, and minting a
         ;; secret on one changed nothing.)
-        (push "      - GENDL_LISPLY_SECRET_FILE=${GENDL_LISPLY_SECRET_FILE:-}" lines)
+        ;; Not to a room without the default bays: the secret lies in
+        ;; the projects directory, which such a room does not mount.
+        (unless (skewed--get-prop svc :no-default-cargo?)
+          (push "      - GENDL_LISPLY_SECRET_FILE=${GENDL_LISPLY_SECRET_FILE:-}" lines))
 
         ;; env_file (long-form, required:false) -- lets a service read
         ;; secrets from an uncommitted per-host file without breaking
@@ -487,10 +521,25 @@ mounted at /projects in each).")
                             (cl-find-if (lambda (p) (equal (skewed--get-prop p :name) "http")) ports)
                             :aboard)))
             (push "    healthcheck:" lines)
-            (if command
-                (push (format "      test: [\"CMD-SHELL\", \"%s\"]" (replace-regexp-in-string "\"" "\\\\\"" command)) lines)
+            (cond
+             ;; :restart-after N (2026-12-04): the room restarts ITSELF
+             ;; after N failed checks in a row, with no monitor and no
+             ;; Docker socket (`skewed--self-restart-test').
+             ((skewed--get-prop healthcheck :restart-after)
+              (push (format "      test: [\"CMD-SHELL\", \"%s\"]"
+                            (replace-regexp-in-string
+                             "\"" "\\\\\""
+                             (skewed--self-restart-test
+                              (or command
+                                  (format "curl -fsS -m 2 -o /dev/null http://localhost:%s%s"
+                                          (or http-port 80) endpoint))
+                              (skewed--get-prop healthcheck :restart-after))))
+                    lines))
+             (command
+              (push (format "      test: [\"CMD-SHELL\", \"%s\"]" (replace-regexp-in-string "\"" "\\\\\"" command)) lines))
+             (t
               (push (format "      test: [\"CMD\", \"curl\", \"-f\", \"http://localhost:%s%s\"]"
-                            (or http-port 80) endpoint) lines))
+                            (or http-port 80) endpoint) lines)))
             (push (format "      interval: %s" interval) lines)
             (push "      timeout: 3s" lines)
             (push "      retries: 3" lines)
@@ -524,12 +573,27 @@ mounted at /projects in each).")
 ;; someone is only trying out has no business reading.  Crew-entry bays
 ;; only; the default bays (:defaults :cargo-bays) are every room's and
 ;; are not opted into.
+;;
+;; A whole crew entry marked (:opt-in "VAR") (2026-12-04) goes the same
+;; way: the room is generated into VAR's file instead of the compose
+;; file, so it is aboard only while VAR is on.  The case it was made for:
+;; a monitor holding the Docker socket, which no deployment should get
+;; without asking.
 
 (defun skewed--generate-opt-in-yamls (config)
   "The opt-in compose files CONFIG calls for, as ((VAR . TEXT) ...)."
   (let ((crew (skewed--get-prop config :crew))
         (vars '()))
     (dolist (svc crew)
+      (let ((var (skewed--get-prop svc :opt-in)))
+        (when var
+          (unless (and (stringp var) (string-match-p "\\`[A-Za-z0-9_]+\\'" var))
+            (error "An :opt-in names an environment variable, not %S" var))
+          (when (cl-some (lambda (vol) (skewed--get-prop vol :opt-in))
+                         (skewed--get-prop svc :cargo-bays))
+            (error "%s opts in as a whole; its bays cannot opt in again"
+                   (skewed--get-prop svc :name)))
+          (cl-pushnew var vars :test #'equal)))
       (dolist (vol (skewed--get-prop svc :cargo-bays))
         (let ((var (skewed--get-prop vol :opt-in)))
           (when var
@@ -552,6 +616,17 @@ mounted at /projects in each).")
          (push "# but empty, 0, false, no or off), from the environment or .env." lines)
          (push "" lines)
          (push "services:" lines)
+         ;; The rooms that opt in whole, as the compose file would have
+         ;; carried them.
+         (let* ((full (let ((skewed--opt-in-crew-var var))
+                        (skewed--generate-compose-yaml
+                         (plist-put (copy-sequence config) :relieved-names nil))))
+                (start (string-match "^services:\n" full))
+                (rooms (string-trim
+                        (substring full (+ start (length "services:\n")))
+                        "\n+" "[ \t\n]+")))
+           (unless (string-empty-p rooms)
+             (push rooms lines)))
          (dolist (svc crew)
            (let ((vols (cl-remove-if-not
                         (lambda (vol) (equal (skewed--get-prop vol :opt-in) var))
@@ -736,6 +811,9 @@ filters those out and keeps only top-level [mcp_servers.NAME] tables."
             (push (format "     :sku \"%s\"" sku) lines)))
         (when mcp
           (push "     :mcp t" lines))
+        ;; aboard only while this variable is on
+        (when (skewed--get-prop svc :opt-in)
+          (push (format "     :opt-in \"%s\"" (skewed--get-prop svc :opt-in)) lines))
         (when http-port
           (push (format "     :http-host \"%s\"" name) lines)
           (push (format "     :http-port %s" (skewed--get-prop http-port :aboard)) lines)

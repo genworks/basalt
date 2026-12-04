@@ -1,6 +1,7 @@
-# Companion to basalt.service.  Covers the two failures autoheal cannot
-# see: containers missing entirely, and a console whose lisply endpoint has
-# stopped answering.  See ./watchdog for the restraint rules.
+# Companion to basalt.service.  Covers the two failures a service's own
+# healthcheck restart cannot see: containers missing entirely, and a
+# console whose lisply endpoint keeps failing across restarts.  See
+# ./watchdog for the restraint rules.
 [Unit]
 Description=Basalt watchdog (recover a wedged console or stack)
 Documentation=https://gitlab.genworks.com/genworks/basalt

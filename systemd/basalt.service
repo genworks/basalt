@@ -13,7 +13,7 @@
 # Basalt can be installed beside an upstream Basilisk on one host
 # without either installer overwriting the other's units.
 [Unit]
-Description=Basalt container stack (console, Lisp engine services, monitor)
+Description=Basalt container stack (console, Lisp engine services)
 Documentation=https://gitlab.genworks.com/genworks/basalt
 # No network-online.target here, on purpose: boot needs no egress by
 # design (images are sealed; ./basalt up pulls only images MISSING

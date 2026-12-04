@@ -3,8 +3,8 @@
 **Basalt** is a containerized service stack — a *deployment* —
 assembled by generation from one declared configuration. Deployments
 come in many shapes and sizes; the standard one runs an interactive
-**console**, two **engine services**, and a **monitor**, together on
-one host. A deployment receives a generated name at every full start
+**console** and two **engine services** together on one host, with a
+**monitor** available as an opt-in. A deployment receives a generated name at every full start
 — the previous name is retired into a log, never reused — and the
 Docker network its services join carries the current name.
 Single-service starts and restarts act on the standing deployment
@@ -118,7 +118,15 @@ manifest can show in advance.
 | **console** | *readymacs* | the interactive control surface; receives and routes connecting agents personally; the longest-lived process in the stack |
 | **engine-ccl** | *gendl*, `ccl` variant | the interactive engine: assists the console, its users, and its guests |
 | **engine-sbcl** | *gendl*, `sbcl` variant | computation and geometry, for the stack and its users; the second implementation, to check against |
-| **monitor** | *autoheal* | continuously polls for hung services, and restarts them |
+| **monitor** | *autoheal* | polls for hung services and restarts them through the Docker socket; off unless `AUTOHEAL` is on, since each service restarts itself |
+
+Each service's healthcheck counts its own failures, and at the third
+ends every process in its container but docker's init (PID 1), so the
+container exits and its restart policy starts it again: recovery from
+outside the wedged process, with no Docker privileges anywhere.  The
+monitor does the same through the Docker socket, which is the
+controls of the whole mountain (below), so it runs only when its
+operator asks.
 
 Two further roles are declared in the configuration with **no
 service in the standard set** — their required capabilities are
@@ -137,7 +145,7 @@ flowchart TB
         CON["console<br/><i>readymacs</i>"]
         FLI["engine-ccl<br/><i>gendl</i> · ccl variant"]
         ENG["engine-sbcl<br/><i>gendl</i> · sbcl variant"]
-        MON["monitor<br/><i>autoheal</i><br/>(polls all services)"]
+        MON["monitor<br/><i>autoheal</i><br/>(opt-in: AUTOHEAL)"]
         ING["ingress<br/><i>(via stack repository)</i>"]
       end
       SHELF[("bind mount<br/><code>/projects</code>")]
@@ -147,6 +155,27 @@ flowchart TB
     ING --> CON & FLI & ENG
     SHELF -.mounted in every container.-> CON & FLI & ENG
 ```
+
+
+## The host: base camp, mountain, and caves
+
+| term | plain meaning |
+|---|---|
+| **the host** | the computer or VM: the base camp plus the mountain |
+| **the base camp** | the host outside Docker: its files, its display, its users and their tools; where the people stay (visitors and users; operators and agents on their way up) |
+| **the mountain** | everything in Docker: the engine and all its containers, networks and volumes |
+| **a cave** | one deployment: a compose stack and its network, up in the mountain, outfitted by its opt-ins |
+
+Caves are meant to talk to each other freely; what keeps them apart
+is control, not traffic.  (Each cave has its own Docker network; a
+container joins another cave's with `docker network connect`.)  By default no cave holds the Docker socket, so none can
+control another cave's containers, and a cave reaches down into the
+base camp only through its projects directory and its ports on
+`127.0.0.1`.  Each opt-in that reaches further is named, with what it
+grants, in README.md (*What a default deployment can touch*): the
+Docker socket (`AUTOHEAL`) is the controls of the whole mountain, and
+through it the base camp too; the X11 socket (`X11`) is the base
+camp's display.
 
 
 ## Configuration authority
