@@ -34,7 +34,9 @@ a deployment exactly this:
 
 | what | to whom | note |
 |---|---|---|
-| the projects directory (`~/projects`, or `PROJECTS_DIR`), read-write, at `/projects` | every container | the shared working tree, and the deployment's one way into the base camp's files; point `PROJECTS_DIR` at a directory holding only what the deployment should see |
+| the projects directory (`~/projects`, or `PROJECTS_DIR`), read-write, at `/projects` | every container | the shared working tree, and the deployment's one way to write the base camp's files; point `PROJECTS_DIR` at a directory holding only what the deployment should see |
+| this clone's `dot-files/console-banner.txt`, read-only, at `/basalt/console-banner.txt` | the console | the console's banner; nothing else of the clone is mounted |
+| the deployment's own Docker volume `corpora`, at `/lisply/corpora` | the console | its search corpora, written by the console at each `up`; a volume, not a base camp directory |
 | published ports, bound to `127.0.0.1`: web terminal 6942, CCL engine 19080, SBCL engine 29080 | anyone on this machine, and any web page open in a browser on it | the web terminal asks for this deployment's login, and the endpoints that evaluate Lisp for this deployment's secret (*From a browser on this machine*, below); the engines' web applications ask for nothing |
 | outbound network, and the deployment's own Docker network | every container | its services reach each other on it by hostname |
 | `~/.emacs-local` and `~/.emacs-local-early`, read-only | the console | only when `~/.emacs-local` exists; `EMACS_LOCAL_SRC=off` leaves them out |
@@ -45,25 +47,32 @@ display, and nothing else from your home directory. A service that
 hangs is restarted from inside its own container (*Recovery*, below),
 so no container needs any control of Docker.
 
-One thing to know about the projects directory: this clone lives in
-it (as `basalt/`, where the console reads its search corpora and its
-banner), so a container can change the scripts you later run on the
-base camp with your own Docker access, `./basalt` among them. Check
-`git status` in the clone before you run it again if you let anything
-untrusted work in a deployment.
+The clone itself stays **outside** the projects directory (`~/basalt`
+beside `~/projects`, say). Inside it, any container could rewrite
+`./basalt` and the other files you run on the base camp with your own
+Docker access, which is root on the host; so `./basalt up` refuses a
+clone that lies in the projects directory, and says how to move it
+(*Moving a clone out of the projects directory*, below). The search
+corpora the console writes stay in its volume. One path from a
+container into the clone remains: `up` assembles the MCP registries
+in `mcp/` inside the console (*MCP clients*, below), so a console that
+has run something untrusted could change the commands they launch.
+Read a registry before you install it into a client.
 
 **From a browser on this machine.** Binding to `127.0.0.1` keeps
 other machines out, not the web pages you open: a page can send
 requests to `127.0.0.1` itself (a cross-site POST), or through a name
 of its own that it re-points at `127.0.0.1` (DNS rebinding). So at its
-first `up` each deployment makes two secrets in `.secrets/` in its
-projects directory, kept from then on and never printed:
+first `up` each deployment makes two secrets, kept from then on and
+never printed:
 
-- `lisply-secret`: every Lisply endpoint of the engines and the
+- `.secrets/lisply-secret` in the projects directory, where the
+  containers read it: every Lisply endpoint of the engines and the
   console (`/lisply/...`, `lisp-eval` among them) but the ping
   answers only to a request carrying it (the `X-Lisply-Secret`
   header). Every MCP route this deployment writes sends it.
-- `webterm-credential`: the web terminal's login, `basalt:<password>`.
+- `.secrets/webterm-credential` in the clone, which only `up` reads:
+  the web terminal's login, `basalt:<password>`.
 
 What protects the Lisply endpoints is the secret alone: a page cannot
 know it, and it cannot send the custom header cross-site at all
@@ -71,6 +80,19 @@ without a CORS preflight, which the engines and the console never
 approve. Still open to such a page: the Gendl web applications the
 engines serve on 19080 and 29080 (everything outside `/lisply`), which
 take no secret, and the Lisply ping, which answers only `pong`.
+
+**Development mode opens more.** When an agent or user sets
+`gwl:*developing?*` to `t` in an engine, Gendl's development doors run
+code sent to them: geysr and sluice's open-from-expression, `/make`,
+the developer portals, and gdlAjax/gdlAction. Any web page in the base
+camp's browser can then reach those doors, by a cross-site POST or by
+DNS rebinding, and the code it sends runs in the cave, with the cave's
+projects directory and outbound network plus whatever its opt-ins
+grant: with `AUTOHEAL=on`, the whole mountain and the base camp. A
+Gendl change that refuses cross-site and foreign-host requests while
+development mode is on is coming. Until then, turn development mode
+on only while you need it, and meanwhile browse no untrusted site in
+the same browser.
 
 Each opt-in is an environment variable, read at every `./basalt up`
 (put it in `systemd/host.env` to keep it); on means any value but
@@ -83,6 +105,7 @@ empty, `0`, `false`, `no` or `off`:
 | `AUTOHEAL=on` | the monitor holds the Docker socket, the controls of the whole mountain, every cave on this host included. Through it the base camp is reached too, since a container started through the socket can mount the base camp's files as root: whoever controls the monitor's image controls the host (*The monitor*, below) |
 | `BIND_ADDRESS=0.0.0.0` | publishes the ports on every IPv4 address, to the network and beyond, and to the containers of every other deployment on this host (through Docker's gateway addresses) |
 | `HOST_MCP_REFRESH=1` | `up` may repair entries in `~/.claude.json` that a moved clone left behind |
+| `CLONE_IN_PROJECTS=allow` | `up` starts a clone that lies inside the projects directory, where every container can rewrite the scripts the base camp runs from it; every command then warns. Only for a setup that cannot move its clone yet |
 
 To check what a deployment is given, with the settings in force:
 
@@ -99,10 +122,15 @@ the compose files in force, each opt-in file marked on or off.
 Requirements: Git and Docker.
 
 ```bash
+cd ~
 git clone https://github.com/genworks/basalt
 cd basalt
 ./basalt up
 ```
+
+That makes the clone `~/basalt`, beside the projects directory
+`~/projects`, never inside it: `up` refuses a clone that lies in the
+projects directory (*What a default deployment can touch*, above).
 
 Images are pulled as needed, services start and are health-validated
 one by one, and the deployment comes up under a generated name, a
@@ -114,10 +142,10 @@ likewise carry generated **instance names**, recorded in the file
 deployment without renaming anything. Read the current names from
 those files rather than remembering them.
 
-If you have a `~/projects/` directory it is bind-mounted at
+The projects directory, `~/projects/` by default, is bind-mounted at
 `/projects` in every container, and created if missing. To mount a
-different directory (never edit `.env` by hand; it is generated by
-`./generate-env.sh`):
+different directory, one that does not hold the clone (never edit
+`.env` by hand; it is generated by `./generate-env.sh`):
 
 ```bash
 PROJECTS_DIR=/path/to/projects ./basalt up
@@ -187,25 +215,68 @@ Stop the deployment before pulling the repository, in case the pull
 changes files a running stack would refuse to stop cleanly against:
 
 ```bash
-cd ~/projects/basalt
+cd ~/basalt
 ./basalt down
 git pull
 ./basalt up --pull
 ```
+
+### Moving a clone out of the projects directory
+
+A clone made before `up` refused them may sit in the projects
+directory, as `~/projects/basalt` say. `down` still works there (with
+a warning), so move it like this:
+
+```bash
+cd ~/projects/basalt
+./basalt down
+git pull
+git status          # anything you did not change yourself, a container may have
+cd ~ && mv ~/projects/basalt ~/basalt
+cd ~/basalt && ./basalt up
+```
+
+While the clone sat in the projects directory every container could
+change it, so read `git status` (untracked files included) and `git
+diff` before that first `up`. Then, as they apply:
+
+- **systemd**: the units name the clone's path, so install them again
+  from the new place: `cd ~/basalt/systemd && sudo ./install`.
+- **Claude Code**: run `mcp/install-claude-code-config` again (entries
+  whose launcher no longer exists are dropped, and this clone's
+  added), or `HOST_MCP_REFRESH=1 ./basalt up`, which re-points them.
+  The emacs-first hook is re-pointed the same way.
+- **Claude Desktop**: run `mcp/install-claude-desktop-config` again;
+  the MCP registries `up` writes name the clone's new path.
+- **`rmacs` and `grmacs`**: the next `up` rewrites them, if installed.
+- **A stack repository** in the projects directory: move it beside the
+  clone too (`~/my-stack`); its `./install` looks for the clone beside
+  it, and every container could rewrite it where it was.
+- **Names**: keep the clone's directory name; it is the compose
+  project's name (`basalt`).
+- **Left behind**: the web terminal gets a new login, in
+  `~/basalt/.secrets/webterm-credential`;
+  `~/projects/.secrets/webterm-credential` is no longer read and can be
+  deleted, as can the clone's `generated/corpora/`. The lisply secret
+  stays where it was, in `~/projects/.secrets/`.
+
+`CLONE_IN_PROJECTS=allow` starts a clone where it is, with a warning
+at every command, for a setup that cannot move yet.
 
 ### Several deployments on one host
 
 Any number of deployments (caves) can share one host (the mountain),
 and since none holds the Docker socket by default, none can control
 another's containers.  Give each further deployment a clone of its
-own, in a projects directory of its own, and pin its settings in that
-clone's `systemd/host.env`, which every `./basalt` command reads:
+own and a projects directory of its own, side by side, and pin its
+settings in that clone's `systemd/host.env`, which every `./basalt`
+command reads:
 
 ```bash
-mkdir -p ~/caves/two && cd ~/caves/two
+mkdir -p ~/caves/two/projects && cd ~/caves/two
 git clone https://github.com/genworks/basalt && cd basalt
 cat > systemd/host.env <<EOF
-PROJECTS_DIR=$HOME/caves/two
+PROJECTS_DIR=$HOME/caves/two/projects
 BASILISK_INSTANCE=two
 BASILISK_PORT_OFFSET=100
 NETWORK_IPV4_SUBNET=172.29.0.0/16
@@ -216,7 +287,7 @@ EOF
 
 | setting | keeps apart |
 |---|---|
-| `PROJECTS_DIR` | the files: each deployment sees only its own projects directory (the clone sits in it as `basalt/`) |
+| `PROJECTS_DIR` | the files: each deployment sees only its own projects directory (the clone sits beside it, never in it) |
 | `BASILISK_INSTANCE` | the compose project (`basalt-two`) and the container names (`two-` prefix); every clone is named `basalt`, so without it two clones would be one compose project |
 | `BASILISK_PORT_OFFSET` | the published ports (6942, 19080, 29080 plus the offset) |
 | `NETWORK_IPV4_SUBNET`, `NETWORK_IPV6_SUBNET` | the network: two networks cannot share a subnet, so pick ones no other network uses (`docker network inspect` shows theirs) |
@@ -250,7 +321,7 @@ Ways in for a human user:
 |---|---|
 | `rmacs` | the console, in your current terminal (after `./basalt install-shell-functions`) |
 | `grmacs` | the console in a graphical frame, with `X11` on (falls back to the terminal without it, or without a display) |
-| the web terminal | a terminal in your browser: `http://localhost:6942`, logging in as `basalt` with the password after the colon in `.secrets/webterm-credential` in the projects directory (`cat ~/projects/.secrets/webterm-credential`) |
+| the web terminal | a terminal in your browser: `http://localhost:6942`, logging in as `basalt` with the password after the colon in `.secrets/webterm-credential` in the clone (`cat ~/basalt/.secrets/webterm-credential`) |
 | `./basalt emacs` | the console, without the shell helpers |
 
 Detach from `rmacs`/`grmacs` with `ctrl-^`.
@@ -370,19 +441,19 @@ else.
 
 | container | host files | network |
 |---|---|---|
-| console | the projects directory (read-write); `~/.emacs-local` and `~/.emacs-local-early` (read-only) when the first exists; the AI-tool credentials when `AI_CREDENTIALS` is on; the host's X11 socket directory when `X11` is on | the other services by name; outbound; its web terminal on `BIND_ADDRESS` |
+| console | the projects directory (read-write); the clone's `dot-files/console-banner.txt` (read-only); `~/.emacs-local` and `~/.emacs-local-early` (read-only) when the first exists; the AI-tool credentials when `AI_CREDENTIALS` is on; the host's X11 socket directory when `X11` is on | the other services by name; outbound; its web terminal on `BIND_ADDRESS` |
 | engine-ccl, engine-sbcl | the projects directory (read-write) | the other services by name; outbound; HTTP on `BIND_ADDRESS` |
 | monitor (only when `AUTOHEAL` is on) | the Docker socket, which reaches every container and file on the host | the other services by name; outbound |
 
 The projects directory (`~/projects` unless `PROJECTS_DIR` names
 another) is created if missing and is shared by every container, so
 point `PROJECTS_DIR` at a directory holding only what the deployment
-should see.  Keep this clone in it as `basalt/`: the console reads its
-search corpora and banner from there.
+should see, and keep this clone outside it.  The console also has a
+Docker volume of the deployment's own, `corpora`, for its search
+corpora.
 
 **The shared secret.** `.secrets/lisply-secret` in the projects
-directory (beside `basalt/`) is made at the first `./basalt up` when
-it is missing, and a secret you put there first is kept. The engines
+directory is made at the first `./basalt up` when it is missing, and a secret you put there first is kept. The engines
 and the console answer their Lisply endpoints, the ping aside, only to
 a client that sends it; every MCP launcher this deployment writes
 sends it, and a changed secret takes effect on the next request, with
@@ -397,9 +468,12 @@ curl -H "X-Lisply-Secret: $(cat ~/projects/.secrets/lisply-secret)" \
      -d '{"code": "(+ 1 2)"}' http://localhost:19080/lisply/lisp-eval
 ```
 
-`.secrets/webterm-credential` beside it holds the web terminal's
+`.secrets/webterm-credential` in the clone holds the web terminal's
 login (`basalt:<password>`), made the same way; delete it and `up`
-again for a new password.
+again for a new password.  It is kept in the clone, not beside the
+lisply secret, because only `up` reads it: a file in the projects
+directory is one any container can swap for a symlink to some other
+file of yours, and `up` will not follow a symlink there.
 
 
 ## The configuration, and the generated files
@@ -412,15 +486,25 @@ for its own directory and **no other**: configuration written for a
 differently-named build system is not read, and the error names both
 files.
 
-After editing the configuration, regenerate:
+After editing the configuration, regenerate, in the clone, on the
+base camp:
 
-```elisp
-(load-file "/projects/basalt/generate-configs.el")
-(skewed-generate-configs "/projects/basalt/")
+```bash
+cd ~/basalt
+emacs --batch -Q -l generate-configs.el -f skewed-generate-configs
 ```
 
-This is commonly run from the console of an already-running
-deployment, in preparation for starting another.
+Without Emacs on the host, a one-off container of the console image
+does the same, with the clone mounted at `/basalt` (the generator
+takes its name from the directory's):
+
+```bash
+docker run --rm -u "$(id -u):$(id -g)" -v "$PWD:/basalt" -w /basalt \
+    --entrypoint emacs docker.io/genworks/readymacs:devo-lite \
+    --batch -Q -l generate-configs.el -f skewed-generate-configs
+```
+
+Not from a deployment's console: it does not see the clone, by design.
 
 Generated outputs include, among others:
 
@@ -446,22 +530,20 @@ configuration is **sparse**: it states only what deviates from or
 adds to the base, and inherits the rest.
 
 ```bash
-mkdir ~/projects/my-stack && cd ~/projects/my-stack
+mkdir ~/my-stack && cd ~/my-stack
 $EDITOR basalt.sexp            # your deviations and additions
 ```
 
-A stack repository may be named anything; its configuration file is
+A stack repository sits beside the clone, outside the projects
+directory for the same reason the clone does: what it installs, the
+base camp runs. It may be named anything; its configuration file is
 always named for the build system it feeds, hence `basalt.sexp`
 here.
 
 Generate the stack's output files, then install them and start:
 
-```elisp
-(load-file "/projects/basalt/generate-configs.el")
-(skewed-generate-configs "/projects/my-stack/")
-```
-
 ```bash
+emacs --batch -Q -l ../basalt/generate-configs.el -f skewed-generate-configs
 ./install                      # copies the outputs into ../basalt/
 cd ../basalt && ./basalt up
 ```

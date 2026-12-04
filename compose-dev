@@ -380,7 +380,90 @@ init_env() {
 }
 
 ensure_env() {
-    "${SCRIPT_DIR}/generate-env.sh"
+    # A failure stops here (2026-12-04): generate-env.sh refuses, for
+    # one, a symlinked secret in the projects directory, and starting
+    # on the .env from before would hide that.
+    "${SCRIPT_DIR}/generate-env.sh" || {
+        log_error "generate-env.sh failed (above); nothing more is started"
+        exit 1
+    }
+}
+
+# =============================================================================
+# THE CLONE STAYS OUT OF THE PROJECTS DIRECTORY (2026-12-04)
+#
+# Every container mounts the projects directory read-write.  A clone
+# inside it is a clone every container can rewrite -- this script,
+# generate-env.sh, the compose files, the MCP launchers, the systemd
+# units' targets -- and the base camp runs those with its own Docker
+# access, which is root on the host.  So `up' and `restart' refuse such
+# a clone and say how to move it.  Every other command still runs, with
+# a warning, so the deployment can be taken down for the move.  The
+# containers need two things from the clone, and get them without it:
+# the console banner, mounted read-only on its own, and the search
+# corpora, kept in a volume of the deployment's own.
+#
+# CLONE_IN_PROJECTS=allow overrides, for a setup that cannot move yet,
+# and every command then says what it costs.
+# =============================================================================
+# The projects directory compose will mount: the environment's, else
+# the one .env was last generated for, else the default.
+_projects_dir_in_force() {
+    if [ -n "${PROJECTS_DIR:-}" ]; then
+        printf '%s\n' "$PROJECTS_DIR"
+        return
+    fi
+    _pdf_env="$(sed -n 's/^PROJECTS_DIR=//p' "${SCRIPT_DIR}/.env" 2>/dev/null | tail -n 1)"
+    printf '%s\n' "${_pdf_env:-${HOME}/projects}"
+}
+
+# True when this clone is the projects directory or lies anywhere
+# under it, by physical path (symlinks resolved).
+_clone_in_projects() {
+    _cip_clone="$(cd "$SCRIPT_DIR" && pwd -P)" || return 1
+    _cip_proj="$(cd "$(_projects_dir_in_force)" 2>/dev/null && pwd -P)" || return 1
+    case "${_cip_clone}/" in
+        "${_cip_proj%/}"/*) return 0 ;;
+    esac
+    return 1
+}
+
+check_clone_placement() {
+    _clone_in_projects || return 0
+    _ccp_name="$(basename "$_cip_clone")"
+    _ccp_to="${HOME}/${_ccp_name}"
+    case "${_ccp_to}/" in
+        "${_cip_proj%/}"/*) _ccp_to="/some/directory/outside/the/projects/directory/${_ccp_name}" ;;
+    esac
+    if [ "${CLONE_IN_PROJECTS:-}" = "allow" ]; then
+        log_warning "CLONE_IN_PROJECTS=allow: this clone (${_cip_clone}) is inside the projects directory (${_cip_proj}), which every container mounts read-write.  Any container can rewrite ./${SCRIPT_NAME} and the files it runs on this host with your Docker access, which is root on the host.  Move the clone out of it (./${SCRIPT_NAME} down; mv ${_cip_clone} ${_ccp_to}) and drop the override."
+        return 0
+    fi
+    case "$1" in
+        up|restart)
+            log_error "This clone is inside the projects directory, so ./${SCRIPT_NAME} will not start it."
+            printf '%s\n' \
+                "    clone:     ${_cip_clone}" \
+                "    projects:  ${_cip_proj}  (PROJECTS_DIR, mounted read-write in every container)" \
+                "" \
+                "Any container could rewrite ./${SCRIPT_NAME} and the other files this host" \
+                "runs from the clone, with your Docker access, which is root on the host." \
+                "Move the clone out of the projects directory, then start it again:" \
+                "" \
+                "    ./${SCRIPT_NAME} down" \
+                "    mv ${_cip_clone} ${_ccp_to}" \
+                "    cd ${_ccp_to} && ./${SCRIPT_NAME} up" \
+                "" \
+                "If systemd runs this deployment, run systemd/install again from the new" \
+                "place; if ~/.claude.json or Claude Desktop routes through this clone's" \
+                "mcp/mcp-exec, run mcp/install-claude-code-config or" \
+                "mcp/install-claude-desktop-config again (README.md, Updating)." >&2
+            exit 1
+            ;;
+        *)
+            log_warning "This clone (${_cip_clone}) is inside the projects directory (${_cip_proj}); './${SCRIPT_NAME} up' will refuse it until it moves out (README.md, Updating)."
+            ;;
+    esac
 }
 
 # =============================================================================
@@ -481,7 +564,10 @@ ENVIRONMENT:
     Additional .yml files in the current directory are automatically included.
 
     Key variables:
-        PROJECTS_DIR    Projects directory to mount (default: ~/projects)
+        PROJECTS_DIR    Projects directory to mount (default: ~/projects);
+                        every container can write it, so this clone must
+                        lie outside it (up refuses otherwise)
+        CLONE_IN_PROJECTS=allow  start a clone inside it anyway (unsafe)
 
     Startup validation (see STARTUP VALIDATION section in this script):
         HEALTH_WAIT_SECS        per-service validation budget (default 30)
@@ -733,15 +819,6 @@ start_services() {
     # log and surfaces only on failure; the gangway watch below reports
     # the raise in its own words.
     mkdir -p "${SCRIPT_DIR}/generated"
-    # The chart locker (generated/corpora, stowed aboard the console at
-    # /lisply/corpora) must exist on the dockside before the vat runs, or
-    # docker grows it as root.  A NEW ship clears the species corpora
-    # first: what the last complement lodged is not evidence of who is
-    # aboard now.  Mount corpora are rebuilt below and overwrite in place.
-    mkdir -p "${SCRIPT_DIR}/generated/corpora"
-    if [ -z "$_ss_services" ]; then
-        rm -f "${SCRIPT_DIR}/generated/corpora/species-"*.sexp 2>/dev/null || true
-    fi
     # shellcheck disable=SC2086  (word-split intentional: service names)
     check_berths $_ss_services
 
@@ -789,12 +866,17 @@ start_services() {
 # project, the format with the protocol that promises the tool.  A
 # species image carries its own corpus file and names it with the OCI
 # label `lisply.corpus'; the console loads its baked index plus every
-# *.sexp in the directory the yard stows at /lisply/corpora
-# (generated/corpora on the dockside), a corpus there outranking a
-# same-named baked source -- so the Gendl searched is the Gendl flying.
-# Only the index travels: a corpus file is self-contained (snippets and
-# terms pre-extracted), so the yard copies one file per species out of
-# the room, never the source, and never starts anything to do it.
+# *.sexp in /lisply/corpora, a corpus there outranking a same-named
+# baked source -- so the Gendl searched is the Gendl flying.  Only the
+# index travels: a corpus file is self-contained (snippets and terms
+# pre-extracted), so the yard copies one file per species out of the
+# room, never the source, and never starts anything to do it.
+#
+# /lisply/corpora is the deployment's own `corpora' volume (2026-12-04;
+# it was generated/corpora in the clone, which put the clone where
+# containers could write).  The yard streams each species corpus from
+# room to console through docker exec, so nothing a container wrote is
+# ever written on the base camp.
 #
 # Two tiers land in the locker:
 #   species-<room>-<file>   copied out of a room whose species carries
@@ -806,8 +888,22 @@ start_services() {
 #                           generator; index_mount_corpora)
 # =============================================================================
 stow_species_corpora() {
-    _ssc_dir="${SCRIPT_DIR}/generated/corpora"
-    mkdir -p "$_ssc_dir"
+    _ssc_cap="$(room_container "$(captain_room)")"
+    if [ -z "$_ssc_cap" ]; then
+        log_warning "search corpora: no console running to hold them"
+        return 0
+    fi
+    # The volume's root is root's when Docker makes it (the image has no
+    # /lisply); the console's own user writes the index into it.
+    _ssc_uid="$(docker exec "$_ssc_cap" id -u 2>/dev/null)"
+    docker exec -u 0 "$_ssc_cap" sh -c "mkdir -p /lisply/corpora && chown ${_ssc_uid:-0} /lisply/corpora" \
+        >/dev/null 2>&1 || log_warning "search corpora: could not prepare /lisply/corpora in the console"
+    # A NEW ship clears the species corpora first: what the last
+    # complement lodged is not evidence of who is aboard now.  Mount
+    # corpora are rebuilt by index_mount_corpora and overwrite in place.
+    if [ -z "${_ss_services:-}" ]; then
+        docker exec "$_ssc_cap" sh -c 'rm -f /lisply/corpora/species-*.sexp' >/dev/null 2>&1 || true
+    fi
     _ssc_ids="$(run_compose ps -q 2>/dev/null)"
     [ -z "$_ssc_ids" ] && return 0
     _ssc_n=0
@@ -818,14 +914,16 @@ stow_species_corpora() {
         _ssc_name="$(docker inspect --format '{{.Name}}' "$_ssc_id" 2>/dev/null)"
         _ssc_name="${_ssc_name#/}"
         for _ssc_p in $_ssc_paths; do
-            _ssc_out="${_ssc_dir}/species-${_ssc_module:-$_ssc_name}-$(basename "$_ssc_p")"
-            if docker cp "${_ssc_id}:${_ssc_p}" "${_ssc_out}.tmp" >/dev/null 2>&1; then
-                mv -f "${_ssc_out}.tmp" "$_ssc_out"
+            _ssc_out="/lisply/corpora/species-${_ssc_module:-$_ssc_name}-$(basename "$_ssc_p")"
+            # Room to console, through this process's pipe only.
+            if docker exec "$_ssc_id" cat "$_ssc_p" 2>/dev/null \
+                 | docker exec -i "$_ssc_cap" sh -c 'cat > "$1.tmp" && test -s "$1.tmp" && mv -f "$1.tmp" "$1"' sh "$_ssc_out" \
+                   >/dev/null 2>&1; then
                 _ssc_n=$((_ssc_n + 1))
                 # shellcheck disable=SC2059
                 log_info "  $(printf "${BASILISK_VOCAB_LOCKER_LODGED:-chart locker: %s lodges %s}" "$(_crew_display "$_ssc_name")" "$(basename "$_ssc_out")")"
             else
-                rm -f "${_ssc_out}.tmp"
+                docker exec "$_ssc_cap" rm -f "${_ssc_out}.tmp" >/dev/null 2>&1 || true
                 log_warning "  search corpora: could not copy ${_ssc_p} out of ${_ssc_name}"
             fi
         done
@@ -2708,7 +2806,7 @@ show_skew_welcome() {
     if [ -n "$_ssw_web" ]; then
         printf "%b\n" "  http://localhost:${_ssw_web}  ${BLUE}-- ${BASILISK_VOCAB_HAIL_WEB_DESC:-the same console in a browser (ttyd)}${NC}"
         # the login generate-env.sh made (user:password, never printed)
-        printf "%b\n" "    ${BLUE}(log in with the user:password in ${PROJECTS_DIR:-the projects directory}/.secrets/webterm-credential)${NC}"
+        printf "%b\n" "    ${BLUE}(log in with the user:password in ${SCRIPT_DIR}/.secrets/webterm-credential)${NC}"
     fi
     printf "%b\n" "  \`${_ssw_term} @<instance>\` ${BLUE}-- ${BASILISK_VOCAB_HAIL_INSTANCE_DESC:-reach another ship on this box}${NC}"
     # eskew/egskew are written only beside the yard's own calls
@@ -2793,7 +2891,8 @@ main() {
 
     case "${1:-help}" in
         help|--help|-h) ;;
-        *) preflight_checks || exit 1 ;;
+        *) preflight_checks || exit 1
+           check_clone_placement "$1" ;;
     esac
 
     check_docker_compose

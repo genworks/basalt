@@ -23,7 +23,7 @@ because none of them knows what else is deployed.
 1. **Start the stack** (if not already running):
 
    ```bash
-   cd ~/projects/basalt
+   cd ~/basalt
    ./basalt up
    ```
 
@@ -50,7 +50,7 @@ because none of them knows what else is deployed.
    To do it by hand instead, copy `mcp/claude_desktop_config.json` over
    the file at that location. A copy replaces the whole file, so it
    erases any other servers registered there. From Windows Explorer:
-   - Source: `\\wsl$\Ubuntu\home\YOUR_WSL_USER\projects\basalt\mcp\claude_desktop_config.json`
+   - Source: `\\wsl$\Ubuntu\home\YOUR_WSL_USER\basalt\mcp\claude_desktop_config.json`
    - Destination: `%APPDATA%\Claude\claude_desktop_config.json`
 
 3. **Restart Claude Desktop** — you should see the roster's MCP servers
@@ -71,14 +71,14 @@ because none of them knows what else is deployed.
 The stack must be running for Claude Desktop to use the MCP servers:
 
 ```bash
-cd ~/projects/basalt
+cd ~/basalt
 ./basalt up -d   # -d for daemon mode (no interactive shell)
 ```
 
 To stop it:
 
 ```bash
-cd ~/projects/basalt
+cd ~/basalt
 ./basalt down
 ```
 
@@ -136,7 +136,8 @@ therefore each run their own installer once, in either order.
 
 The generated `claude_desktop_config.json` contains the absolute path to
 your **Basalt** clone, determined at `./basalt up` time from where you
-run the command, so a non-default clone location works automatically. If
+run the command, so a non-default clone location works automatically
+(anywhere but inside the projects directory, which `up` refuses). If
 you move the clone, regenerate (`./basalt up`) and run
 `mcp/install-claude-desktop-config` again: it drops the entries whose
 launcher is no longer there and adds the new ones. A config still
