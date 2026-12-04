@@ -179,17 +179,25 @@
                  ;; where the search corpora are mounted (below)
                  ("LISPLY_SEARCH_CORPORA" . "/lisply/corpora")
                  ;; The console flies the deployment's own marquee
-                 ;; (dot-files/console-banner.txt) rather than the
-                 ;; image's built-in guises; honored by the dashboard
-                 ;; once the image carries the banner-override hook.
-                 ("SKEWED_DASHBOARD_BANNER_FILE" . "/projects/basalt/dot-files/console-banner.txt")
+                 ;; (dot-files/console-banner.txt, mounted read-only
+                 ;; below) rather than the image's built-in guises;
+                 ;; honored by the dashboard once the image carries the
+                 ;; banner-override hook.
+                 ("SKEWED_DASHBOARD_BANNER_FILE" . "/basalt/console-banner.txt")
                  ("SKEWED_DASHBOARD_BANNER_TITLE" . "Ready when you are.")
                  ("SKEWED_DASHBOARD_FOOTER" . "Brought to you by 𝙶𝚎𝚗𝚠𝚘𝚛𝚔𝚜 𝙸𝚗𝚝𝚎𝚛𝚗𝚊𝚝𝚒𝚘𝚗𝚊𝚕"))
-   ;; The search corpora (generated/corpora), refreshed at every startup
-   ;; from the engine images' own corpora and the :search-corpora above;
-   ;; the console merges them over its built-in index, a corpus here
-   ;; replacing a same-named built-in one, so the Gendl searched is the
-   ;; Gendl running.  Then what the console may take from the host.
+   ;; The search corpora, refreshed at every startup from the engine
+   ;; images' own corpora and the :search-corpora above; the console
+   ;; merges them over its built-in index, a corpus here replacing a
+   ;; same-named built-in one, so the Gendl searched is the Gendl
+   ;; running.  They live in the deployment's own volume (`corpora'),
+   ;; since the console writes them.  Then the banner, read-only from
+   ;; this clone: the clone lies OUTSIDE the projects directory
+   ;; (2026-12-04), where no container can rewrite what the base camp
+   ;; runs, and that file is all of it a container sees.  It is mounted
+   ;; at /basalt rather than at a path under /projects: Docker would
+   ;; make the mount point inside the projects directory, as root.
+   ;; Then what the console may take from the host.
    ;;
    ;; The AI tools' credentials (Claude Code, Gemini CLI, Codex, Grok)
    ;; are OPT-IN: mounted only while AI_CREDENTIALS is on
@@ -200,8 +208,9 @@
    ;; ~/.emacs-local and ~/.emacs-local-early are mounted only when the
    ;; first exists (generate-env.sh sets EMACS_LOCAL_SRC then), so a
    ;; host without them gets no empty directories made for them.
-   :volumes ((:source "${PROJECTS_DIR}/basalt/generated/corpora"
-              :target "/lisply/corpora" :mode "rw")
+   :volumes ((:source "corpora" :target "/lisply/corpora" :mode "rw")
+             (:source "./dot-files/console-banner.txt"
+              :target "/basalt/console-banner.txt" :mode "ro")
              (:source "${USER_HOME}/.claude/.credentials.json"
               :target "/home/emacs-user/.claude/.credentials.json"
               :opt-in "AI_CREDENTIALS")

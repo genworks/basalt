@@ -192,33 +192,46 @@ NETWORK_NAME="$(printf '%s' "$BASILISK_SHIP" | tr 'A-Z' 'a-z')"
 _off() { echo $(( $1 + BASILISK_PORT_OFFSET )); }
 
 # EVERY DEPLOYMENT GETS SECRETS OF ITS OWN (2026-12-04), made here at the
-# first up and kept in the projects directory's .secrets/, never printed
-# and never committed (the projects directory is the deployment's own).
-# A web page in a browser on this machine can reach 127.0.0.1 -- a
-# cross-site POST, or DNS rebinding -- so the ports need more than the
-# bind address:
+# first up, never printed and never committed.  A web page in a browser
+# on this machine can reach 127.0.0.1 -- a cross-site POST, or DNS
+# rebinding -- so the ports need more than the bind address:
 #   lisply-secret        every /lisply endpoint but the ping requires it
 #                        (X-Lisply-Secret); the engines and the console
 #                        read it through GENDL_LISPLY_SECRET_FILE, and
 #                        every MCP route hands the wrapper the same file.
+#                        In the projects directory's .secrets/, since the
+#                        containers read it there (/projects/.secrets).
 #   webterm-credential   user:password for the console's web terminal
-#                        (ttyd -c), so a page cannot type into it.
-# An existing file is kept, so a secret of your own stays yours.
+#                        (ttyd -c), so a page cannot type into it.  In
+#                        the CLONE's .secrets/ (gitignored): only this
+#                        script reads it, and any container can replace
+#                        a file in the projects directory (with a
+#                        symlink to another file of yours, whose first
+#                        line would then reach the console).
+# An existing file is kept, so a secret of your own stays yours.  This
+# script follows no symlink in the projects directory's .secrets/.
 _mint_secret() {
     od -An -N"$1" -tx1 /dev/urandom | tr -d ' \n'
 }
-if [ ! -d "$PROJECTS_DIR/.secrets" ]; then
+CLONE_DIR="$(cd "$(dirname "$0")" && pwd)"
+if [ -L "$PROJECTS_DIR/.secrets" ] || [ -L "$PROJECTS_DIR/.secrets/lisply-secret" ]; then
+    echo "Error: $PROJECTS_DIR/.secrets or its lisply-secret is a symlink, which this script will not follow; replace it with a directory holding a regular file (or none, for a new secret)" >&2
+    exit 1
+elif [ ! -d "$PROJECTS_DIR/.secrets" ]; then
     mkdir -p "$PROJECTS_DIR/.secrets" && chmod 701 "$PROJECTS_DIR/.secrets"
 fi
 if [ ! -s "$PROJECTS_DIR/.secrets/lisply-secret" ]; then
     ( umask 077; _mint_secret 32 > "$PROJECTS_DIR/.secrets/lisply-secret" ) \
         && echo "Created this deployment's lisply secret: .secrets/lisply-secret in the projects directory"
 fi
-if [ ! -s "$PROJECTS_DIR/.secrets/webterm-credential" ]; then
-    ( umask 077; printf 'basalt:%s\n' "$(_mint_secret 12)" > "$PROJECTS_DIR/.secrets/webterm-credential" ) \
-        && echo "Created the web terminal's login: .secrets/webterm-credential in the projects directory"
+if [ ! -d "$CLONE_DIR/.secrets" ]; then
+    mkdir -p "$CLONE_DIR/.secrets" && chmod 700 "$CLONE_DIR/.secrets"
 fi
-WEBTERM_CREDENTIAL="$(head -1 "$PROJECTS_DIR/.secrets/webterm-credential" 2>/dev/null)"
+if [ ! -s "$CLONE_DIR/.secrets/webterm-credential" ]; then
+    ( umask 077; printf 'basalt:%s\n' "$(_mint_secret 12)" > "$CLONE_DIR/.secrets/webterm-credential" ) \
+        && echo "Created the web terminal's login: .secrets/webterm-credential in this clone"
+fi
+WEBTERM_CREDENTIAL="$(head -1 "$CLONE_DIR/.secrets/webterm-credential" 2>/dev/null)"
 
 # The lisply secret is THIS host's decision, made at every up: the rooms
 # are pointed at it (the compose line GENDL_LISPLY_SECRET_FILE=${...:-})
@@ -283,8 +296,8 @@ DOCKER_NETWORK_NAME=$NETWORK_NAME
 GENDL_LISPLY_SECRET_FILE=$LISPLY_SECRET_FILE_LINE
 
 # The console's web terminal login (user:password), from
-# .secrets/webterm-credential in the projects directory; this file is
-# therefore readable by its owner only
+# .secrets/webterm-credential in this clone; this file is therefore
+# readable by its owner only
 WEBTERM_CREDENTIAL=$WEBTERM_CREDENTIAL
 
 # Published host ports, offset by BASILISK_PORT_OFFSET.  An inherited

@@ -19,6 +19,9 @@ networks:
         - subnet: "${NETWORK_IPV4_SUBNET:-172.21.0.0/16}"
         - subnet: "${NETWORK_IPV6_SUBNET:-fd00:ba5a::/80}"
 
+volumes:
+  corpora:
+
 services:
 
   console:
@@ -45,7 +48,7 @@ services:
       - 'TERM=xterm-256color'
       - 'COLORTERM=truecolor'
       - 'LISPLY_SEARCH_CORPORA=/lisply/corpora'
-      - 'SKEWED_DASHBOARD_BANNER_FILE=/projects/basalt/dot-files/console-banner.txt'
+      - 'SKEWED_DASHBOARD_BANNER_FILE=/basalt/console-banner.txt'
       - 'SKEWED_DASHBOARD_BANNER_TITLE=Ready when you are.'
       - 'SKEWED_DASHBOARD_FOOTER=Brought to you by 𝙶𝚎𝚗𝚠𝚘𝚛𝚔𝚜 𝙸𝚗𝚝𝚎𝚛𝚗𝚊𝚝𝚒𝚘𝚗𝚊𝚕'
       - TZ=${TZ:-Etc/UTC}
@@ -56,7 +59,8 @@ services:
         target: /projects
         bind:
           create_host_path: true
-      - ${PROJECTS_DIR}/basalt/generated/corpora:/lisply/corpora:rw
+      - corpora:/lisply/corpora:rw
+      - ./dot-files/console-banner.txt:/basalt/console-banner.txt:ro
     ulimits:
       nofile:
         soft: 65536

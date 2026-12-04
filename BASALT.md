@@ -24,7 +24,9 @@ per idea:
 - **The base repository** is this one. It carries the base
   configuration, the generator, and the compose setup for a standard
   deployment. One clone runs one deployment (or several instances,
-  each under its own name).
+  each under its own name), and sits beside the deployment's projects
+  directory, never in it: what the containers can write, the base camp
+  does not run.
 - **A stack repository** sits beside the base, one per deployment
   design that deviates from the standard. It carries *sparse*
   configuration — only the deviations and additions — and its
@@ -173,7 +175,10 @@ control another cave's containers, and no cave's containers can reach
 another's, by name or by address, since Docker keeps separate
 networks apart and the published ports bind to the base camp's
 `127.0.0.1`, which containers cannot reach.  A cave reaches down into
-the base camp only through its projects directory.  Each opt-in that reaches further is named, with what it
+the base camp only through its projects directory (and reads one file
+of its clone, the console banner); the clone it is started from lies
+outside that directory, so no cave can change what the base camp runs
+for it.  Each opt-in that reaches further is named, with what it
 grants, in README.md (*What a default deployment can touch*): the
 Docker socket (`AUTOHEAL`) is the controls of the whole mountain, and
 through it the base camp too; the X11 socket (`X11`) is the base
@@ -185,7 +190,10 @@ camp's display.
 The **console is where the deployment's operating configuration is
 authored** — authority over the rules the stack runs by, exercised by
 writing them. Authority, not traffic: nothing routes *through* the
-console on that account.
+console on that account. What the console writes is a draft in the
+projects directory; it takes effect when the operator, on the base
+camp, brings it into the clone (or a stack repository beside it) and
+regenerates, since no container writes what the base camp runs.
 
 Two functions are deliberately unassigned, and named so they are not
 quietly conflated with that one:

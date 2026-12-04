@@ -9,11 +9,9 @@
 ;; ANY WARRANTY; see <https://www.gnu.org/licenses/agpl-3.0.html>.
 
 ;;;
-;;; Usage: (load "/projects/skewed-emacs/generate-configs.el")
-;;;        (skewed-generate-all-configs)
-;;;
-;;; Or from command line:
-;;;   emacs --batch -l generate-configs.el -f skewed-generate-all-configs
+;;; Usage, on the base camp, in the clone (which lies outside the
+;;; projects directory the containers mount):
+;;;   emacs --batch -Q -l generate-configs.el -f skewed-generate-configs
 ;;;
 ;;; For overlays (non-skewed-emacs directories), also generates install script.
 ;;;
@@ -193,6 +191,23 @@ Bound by `skewed--generate-opt-in-yamls' to a variable's name.")
               (push (format "        - subnet: \"%s\"" ipv6-subnet) lines))))
         (push "" lines)))
 
+    ;; NAMED VOLUMES (2026-12-04): a bay whose :dockside is a bare name,
+    ;; not a path, is a volume of the deployment's own, which compose
+    ;; wants declared at the top level.  Compose prefixes it with the
+    ;; project's name, so each deployment (cave) has its own.
+    (let ((named '()))
+      (dolist (svc services)
+        (dolist (vol (skewed--get-prop svc :cargo-bays))
+          (let ((src (skewed--get-prop vol :dockside)))
+            (when (and (stringp src)
+                       (not (skewed--get-prop vol :opt-in))
+                       (string-match-p "\\`[A-Za-z0-9][A-Za-z0-9_.-]*\\'" src))
+              (cl-pushnew src named :test #'equal)))))
+      (when named
+        (push "volumes:" lines)
+        (dolist (v (nreverse named))
+          (push (format "  %s:" v) lines))
+        (push "" lines)))
     
     (push "services:" lines)
     (push "" lines)
@@ -1701,7 +1716,7 @@ Generated files:
 
 Examples:
   (skewed-generate-configs)                          ; Current dir, basilisk.sexp
-  (skewed-generate-configs \"/projects/betatest/\")   ; Betatest dir, auto-prefix
+  (skewed-generate-configs \"~/betatest/\")          ; Betatest dir, auto-prefix
   (skewed-generate-configs nil \"/tmp/custom.sexp\") ; Current dir, custom file
   (skewed-generate-configs \"/tmp/foo/\" nil \"bar-\") ; Foo dir, override prefix"
   (let* ((skewed-gen-output-dir (expand-file-name (or dir default-directory)))
