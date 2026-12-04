@@ -300,8 +300,9 @@ log "Executing MCP wrapper in service container..."
 # Set up cleanup trap - fires when the supervise loop exits (Claude Desktop quit)
 trap cleanup_on_exit EXIT
 
-# Supervise loop (2026-07-26): a container restart (e.g. autoheal after a
-# wedged backend) kills the exec'd wrapper process.  Previously that ended
+# Supervise loop (2026-07-26): a container restart (a wedged backend's
+# healthcheck ending it, or the autoheal monitor when AUTOHEAL is on)
+# kills the exec'd wrapper process.  Previously that ended
 # this script, leaving the MCP client with a permanently dead server (the
 # client never respawns servers).  Now we respawn the wrapper once the
 # container is back, so MCP sessions survive container bounces with no
@@ -340,8 +341,8 @@ while true; do
         fi
     fi
 
-    # Wait for the service to come back (autoheal wedge-to-healthy is
-    # about 2 minutes; be generous)
+    # Wait for the service to come back (wedge-to-healthy is about 2
+    # minutes; be generous)
     waited=0
     while ! is_service_running; do
         if [ "$waited" -ge 180 ]; then

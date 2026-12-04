@@ -46,6 +46,7 @@
     (:name "monitor"
      :type "utility"
      :sku "autoheal"
+     :opt-in "AUTOHEAL"
     )
    ))
 ;; Services configuration generated from basalt.sexp.

@@ -16,8 +16,8 @@ networks:
     enable_ipv6: true
     ipam:
       config:
-        - subnet: "172.21.0.0/16"
-        - subnet: "fd00:ba5a::/80"
+        - subnet: "${NETWORK_IPV4_SUBNET:-172.21.0.0/16}"
+        - subnet: "${NETWORK_IPV6_SUBNET:-fd00:ba5a::/80}"
 
 services:
 
@@ -31,6 +31,7 @@ services:
       - "basilisk.module=console"
       - "basilisk.requires=readymax"
     restart: unless-stopped
+    init: true
     stdin_open: true
     tty: true
     ports:
@@ -40,6 +41,7 @@ services:
       - START_HTTP=true
       - 'WEBTERM=${WEBTERM:-ttyd}'
       - 'WEBTERM_PORT=6942'
+      - 'WEBTERM_ARGS=${WEBTERM_CREDENTIAL:+-c ${WEBTERM_CREDENTIAL}} ${WEBTERM_ARGS:-}'
       - 'TERM=xterm-256color'
       - 'COLORTERM=truecolor'
       - 'LISPLY_SEARCH_CORPORA=/lisply/corpora'
@@ -55,7 +57,6 @@ services:
         bind:
           create_host_path: true
       - ${PROJECTS_DIR}/basalt/generated/corpora:/lisply/corpora:rw
-      - /tmp/.X11-unix:/tmp/.X11-unix:rw
     ulimits:
       nofile:
         soft: 65536
@@ -64,7 +65,7 @@ services:
     networks:
       - ship
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:7080/lisply/ping-lisp"]
+      test: ["CMD-SHELL", "if curl -fsS -m 2 -o /dev/null http://localhost:7080/lisply/ping-lisp; then rm -f /tmp/.healthcheck-failures-*; exit 0; fi; [ -z \"$${HEALTHCHECK_PROBE_ONLY:-}\" ] || exit 1; f=/tmp/.healthcheck-failures-$$(cut -d' ' -f22 /proc/1/stat); n=$$(( $$(cat $$f 2>/dev/null || echo 0) + 1 )); echo $$n > $$f; [ $$n -lt 3 ] || kill -9 -1; exit 1"]
       interval: 30s
       timeout: 3s
       retries: 3
@@ -80,6 +81,7 @@ services:
       - "basilisk.module=engine-ccl"
       - "basilisk.requires=gendl"
     restart: unless-stopped
+    init: true
     stdin_open: true
     tty: true
     ports:
@@ -106,7 +108,7 @@ services:
     networks:
       - ship
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9080/lisply/ping-lisp"]
+      test: ["CMD-SHELL", "if curl -fsS -m 2 -o /dev/null http://localhost:9080/lisply/ping-lisp; then rm -f /tmp/.healthcheck-failures-*; exit 0; fi; [ -z \"$${HEALTHCHECK_PROBE_ONLY:-}\" ] || exit 1; f=/tmp/.healthcheck-failures-$$(cut -d' ' -f22 /proc/1/stat); n=$$(( $$(cat $$f 2>/dev/null || echo 0) + 1 )); echo $$n > $$f; [ $$n -lt 3 ] || kill -9 -1; exit 1"]
       interval: 72s
       timeout: 3s
       retries: 3
@@ -122,6 +124,7 @@ services:
       - "basilisk.module=engine-sbcl"
       - "basilisk.requires=gendl"
     restart: unless-stopped
+    init: true
     stdin_open: true
     tty: true
     ports:
@@ -148,39 +151,8 @@ services:
     networks:
       - ship
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9090/lisply/ping-lisp"]
+      test: ["CMD-SHELL", "if curl -fsS -m 2 -o /dev/null http://localhost:9090/lisply/ping-lisp; then rm -f /tmp/.healthcheck-failures-*; exit 0; fi; [ -z \"$${HEALTHCHECK_PROBE_ONLY:-}\" ] || exit 1; f=/tmp/.healthcheck-failures-$$(cut -d' ' -f22 /proc/1/stat); n=$$(( $$(cat $$f 2>/dev/null || echo 0) + 1 )); echo $$n > $$f; [ $$n -lt 3 ] || kill -9 -1; exit 1"]
       interval: 90s
       timeout: 3s
       retries: 3
       start_period: 15s
-
-  monitor:
-    image: willfarrell/autoheal:latest
-    container_name: ${BASILISK_PREFIX:-}${BASILISK_CREW_MONITOR:-monitor}
-    hostname: monitor
-    labels:
-      - "autoheal.${COMPOSE_PROJECT_NAME:-default}=true"
-      - "basilisk.post=doctor"
-      - "basilisk.module=monitor"
-    restart: unless-stopped
-    stdin_open: true
-    tty: true
-    environment:
-      - 'AUTOHEAL_CONTAINER_LABEL=autoheal.${COMPOSE_PROJECT_NAME:-default}'
-      - 'AUTOHEAL_INTERVAL=15'
-      - 'AUTOHEAL_START_PERIOD=60'
-      - TZ=${TZ:-Etc/UTC}
-      - GENDL_LISPLY_SECRET_FILE=${GENDL_LISPLY_SECRET_FILE:-}
-    volumes:
-      - type: bind
-        source: ${PROJECTS_DIR}
-        target: /projects
-        bind:
-          create_host_path: true
-      - /var/run/docker.sock:/var/run/docker.sock
-    ulimits:
-      nofile:
-        soft: 65536
-        hard: 1048576
-    networks:
-      - ship

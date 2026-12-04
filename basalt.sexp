@@ -55,9 +55,12 @@
   :network-ipv6 t
   ;; Deviation from the upstream defaults: a Basalt deployment can run
   ;; beside an upstream one on the same host without the two networks
-  ;; contending for one address pool.
-  :network-ipv4-subnet "172.21.0.0/16"
-  :network-ipv6-subnet "fd00:ba5a::/80"
+  ;; contending for one address pool.  Each further deployment (cave)
+  ;; on the host names subnets of its own
+  ;; (NETWORK_IPV4_SUBNET, NETWORK_IPV6_SUBNET; README, "Several
+  ;; deployments on one host"), since two networks cannot share one.
+  :network-ipv4-subnet "${NETWORK_IPV4_SUBNET:-172.21.0.0/16}"
+  :network-ipv6-subnet "${NETWORK_IPV6_SUBNET:-fd00:ba5a::/80}"
   ;; Open files per service, unless a service sets its own.  Docker on a
   ;; Debian 13 host gives containers a soft limit of 2^30, and CCL (like
   ;; CLISP and CMUCL) closes every descriptor up to it for each
@@ -163,6 +166,14 @@
            (:name "webterm" :container 6942 :host "${BIND_ADDRESS:-127.0.0.1}:${TTYD_HOST_PORT:-6942}"))
    :environment (("WEBTERM" . "${WEBTERM:-ttyd}")
                  ("WEBTERM_PORT" . "6942")
+                 ;; The web terminal asks for a login (ttyd -c), made per
+                 ;; deployment by generate-env.sh: a page in a browser on
+                 ;; this machine reaches 127.0.0.1 too, and ttyd's
+                 ;; WebSocket is not held to the same-origin rule.
+                 ;; WEBTERM_ARGS adds flags of the operator's own.  (Not
+                 ;; a required variable: every compose command reads
+                 ;; this file, `down' on an .env from before included.)
+                 ("WEBTERM_ARGS" . "${WEBTERM_CREDENTIAL:+-c ${WEBTERM_CREDENTIAL}} ${WEBTERM_ARGS:-}")
                  ("TERM" . "xterm-256color")
                  ("COLORTERM" . "truecolor")
                  ;; where the search corpora are mounted (below)
@@ -209,10 +220,14 @@
              (:source "${USER_HOME}/.grok/auth.json"
               :target "/home/emacs-user/.grok/auth.json"
               :opt-in "AI_CREDENTIALS")
-             ;; The host's X11 socket directory, for graphical frames
-             ;; (grmacs); a client on it can read the host display's
-             ;; input, so it is one of the things a console can reach.
-             (:source "/tmp/.X11-unix" :target "/tmp/.X11-unix" :mode "rw")
+             ;; The base camp's X11 socket directory, for graphical
+             ;; frames (grmacs), mounted only while X11 is on.  A client
+             ;; of an X display can read its keystrokes and screen and
+             ;; type into its windows, so with it the console reaches
+             ;; down into the base camp (the host outside Docker): the
+             ;; desktop session of the person running the deployment.
+             (:source "/tmp/.X11-unix" :target "/tmp/.X11-unix" :mode "rw"
+              :opt-in "X11")
              (:source "${EMACS_LOCAL_SRC:-/nonexistent}/.emacs-local"
               :target "/home/emacs-user/.emacs-local" :mode "ro"
               :opt-in "EMACS_LOCAL_SRC")
@@ -236,7 +251,13 @@
    ;; each engine.  A cap suits a shared or small host; a large model
    ;; in an engine may need more than a guess would allow.
    :mem-limit "${CONSOLE_MEM_LIMIT:-0}"
-   :healthcheck (:endpoint "/lisply/ping-lisp" :interval "30s"))
+   ;; SELF-RESTART (2026-12-04): after :restart-after failed checks in a
+   ;; row the service ends itself, and its restart policy starts it
+   ;; again -- the recovery a monitor would make, with no Docker socket.
+   ;; It needs an init as PID 1 (:init? t, docker's tini), so that the
+   ;; container exits when its process is killed.  Same for each engine.
+   :init? t
+   :healthcheck (:endpoint "/lisply/ping-lisp" :interval "30s" :restart-after 3))
 
   ;; The CCL engine: the interactive engine that assists the console
   ;; and its users.  The service name says the duty and the
@@ -263,7 +284,8 @@
                     :path "/eyes-only-metrics/gendl-ccl"
                     :alert-mb 1200))
    :mem-limit "${ENGINE_MEM_LIMIT:-0}"
-   :healthcheck (:endpoint "/lisply/ping-lisp" :interval "72s"))
+   :init? t
+   :healthcheck (:endpoint "/lisply/ping-lisp" :interval "72s" :restart-after 3))
 
   ;; The SBCL engine: Gendl on SBCL.
   (:role :engine-sbcl
@@ -276,30 +298,37 @@
            (:name "swank" :container 4210))
    :mcp t
    :mem-limit "${ENGINE_MEM_LIMIT:-0}"
-   :healthcheck (:endpoint "/lisply/ping-lisp" :interval "90s"))
+   :init? t
+   :healthcheck (:endpoint "/lisply/ping-lisp" :interval "90s" :restart-after 3))
 
-  ;; The monitor watches for hung services (added 2026-07-26, after a
-  ;; console fell into an unbounded call and could not recover from
-  ;; within).  A healthcheck only MARKS a container unhealthy; nothing
-  ;; restarts it without an actor, so recovery must come from outside
-  ;; the affected process.  The monitor restarts any service of THIS
-  ;; deployment that fails its healthcheck: every generated service
-  ;; carries the label autoheal.<compose project>=true, and the monitor
-  ;; watches that label alone, so it leaves the host's other
-  ;; containers (another deployment's included) to their owners.
+  ;; The monitor (added 2026-07-26, after a console fell into an
+  ;; unbounded call and could not recover from within) restarts any
+  ;; service of THIS deployment that fails its healthcheck: every
+  ;; generated service carries the label autoheal.<compose
+  ;; project>=true, and the monitor watches that label alone.
+  ;;
+  ;; OFF unless AUTOHEAL is on (2026-12-04): the services restart
+  ;; themselves now (SELF-RESTART, on the console above), and the
+  ;; monitor works through the Docker socket: the Docker API itself,
+  ;; the controls of the whole mountain (every container on the host,
+  ;; any other cave's included).  The label limits what autoheal DOES,
+  ;; not what it CAN do, and through the socket the base camp (the host
+  ;; outside Docker) is reached too: a container started through it can
+  ;; mount any of the host's files as root.  So the
+  ;; entry opts in whole (generated/opt-in-AUTOHEAL.yml), its image is
+  ;; pinned by digest to the last release (1.2.0), and it takes none of
+  ;; the default volumes: it needs the socket and nothing else.
   (:role :monitor
    :hostname "monitor"
    :description "Watches for hung services and restarts them."
    :type "utility"
+   :opt-in "AUTOHEAL"
    :registry-namespace "willfarrell"
-   :image "autoheal:latest"
+   :image "autoheal:1.2.0@sha256:31f580ef0279eaced5b38d631b08c474d70d8403c1c2fdd6ddcf2e879d5f3f7c"
    :environment (("AUTOHEAL_CONTAINER_LABEL" . "autoheal.${COMPOSE_PROJECT_NAME:-default}")
                  ("AUTOHEAL_INTERVAL" . "15")
                  ("AUTOHEAL_START_PERIOD" . "60"))
-   ;; The host's docker socket: how the monitor reaches the services.
-   ;; The socket is the Docker API itself, so whatever runs here can
-   ;; control every container on the host whatever label it watches;
-   ;; the label limits what autoheal DOES, not what it CAN do.
+   :no-default-volumes t
    :volumes ((:source "/var/run/docker.sock"
               :target "/var/run/docker.sock")))
   )

@@ -1,0 +1,37 @@
+# Copyright © 2026 Gornskew Enterprises
+#
+# This program is free software: you can redistribute it and/or modify
+# it under the terms of the GNU Affero General Public License as
+# published by the Free Software Foundation, either version 3 of the
+# License, or (at your option) any later version.  Distributed WITHOUT
+# ANY WARRANTY; see <https://www.gnu.org/licenses/agpl-3.0.html>.
+
+# DO NOT EDIT - Generated from basalt.sexp
+# Opt-in: added to the deployment only while AUTOHEAL is on (any value
+# but empty, 0, false, no or off), from the environment or .env.
+
+services:
+  monitor:
+    image: willfarrell/autoheal:1.2.0@sha256:31f580ef0279eaced5b38d631b08c474d70d8403c1c2fdd6ddcf2e879d5f3f7c
+    container_name: ${BASILISK_PREFIX:-}${BASILISK_CREW_MONITOR:-monitor}
+    hostname: monitor
+    labels:
+      - "autoheal.${COMPOSE_PROJECT_NAME:-default}=true"
+      - "basilisk.post=doctor"
+      - "basilisk.module=monitor"
+    restart: unless-stopped
+    stdin_open: true
+    tty: true
+    environment:
+      - 'AUTOHEAL_CONTAINER_LABEL=autoheal.${COMPOSE_PROJECT_NAME:-default}'
+      - 'AUTOHEAL_INTERVAL=15'
+      - 'AUTOHEAL_START_PERIOD=60'
+      - TZ=${TZ:-Etc/UTC}
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 1048576
+    networks:
+      - ship

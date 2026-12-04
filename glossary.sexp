@@ -37,6 +37,7 @@
   :host               :galaxy
   :hostname           :module
   :registry-namespace :provenance
+  :no-default-volumes :no-default-cargo?
   :search-corpora     :chart-locker
   :image-variant      :strain
   :image              :species
@@ -53,6 +54,17 @@
   :dashboard          :communications-officer
   :monitor            :doctor)
 
+ ;; THE LORE (2026-12-04): the words Basalt's prose uses for where a
+ ;; deployment runs, each with its plain technical meaning.  Prose
+ ;; only -- no key, variable or command takes these names -- and where
+ ;; a sentence is about security, the plain meaning is stated with the
+ ;; word.  The generator reads nothing here.
+ :lore
+ (:host      "the host: the computer or VM, the base camp plus the mountain"
+  :base-camp "the base camp: the host outside Docker -- its files, its display, its users and their tools; where the people stay (visitors and users, and operators and agents on their way up)"
+  :mountain  "the mountain: everything in Docker -- the engine and all its containers, networks and volumes; the Docker socket is the controls of the whole mountain"
+  :cave      "a cave: one deployment, a compose stack and its network up in the mountain, self-contained and outfitted by its opt-ins; its services talk to each other freely on its own network, but a cave is isolated from every other cave, in control and in traffic, and reaches down into the base camp only as far as its opt-ins say")
+
  ;; Every string-valued key here emits as BASILISK_VOCAB_<KEY> in
  ;; generated/vocabulary.env, and the startup scripts read those in
  ;; place of their upstream defaults.  Values may be printf formats
@@ -65,6 +77,10 @@
  ;; corporate IT professional alike (the user, 2026-09-02).
  :vocabulary
  (:stowaway-designator "unassigned"
+  ;; the lore's words (:lore above), for startup's prose
+  :base-camp "base camp"
+  :mountain "mountain"
+  :cave "cave"
   :muster-titles (:captain       "Console"
                   :first-officer "Engine (CCL)"
                   :engineer      "Engine (SBCL)"
@@ -164,10 +180,12 @@
   ;; ledger, so they follow basalt.sexp on their own.
   :module-word "service"
   :help-intro "Basalt -- runs a Basalt deployment: the standard one runs an
-interactive console (Emacs), two engine services (Gendl on CCL and on
-SBCL), and a monitor (autoheal), joined on one Docker network and
-health-validated.  Anything more (an ingress, licensed engine variants)
-arrives by overlay: a *-stack repo installed beside this one.
+interactive console (Emacs) and two engine services (Gendl on CCL and
+on SBCL), joined on one Docker network and health-validated; each
+restarts itself when its healthcheck keeps failing, and a monitor
+(autoheal, with the Docker socket) runs only with AUTOHEAL on.
+Anything more (an ingress, licensed engine variants) arrives by
+overlay: a *-stack repo installed beside this one.
 
 Services answer to their names (listed under SERVICES below);
 containers carry a generated instance name, fresh at every full start

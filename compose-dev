@@ -107,7 +107,8 @@ _collect_compose_files
 # A mount the articles mark (:opt-in "VAR") is generated into
 # generated/<prefix>opt-in-<VAR>.yml instead of the compose file: the host
 # credentials a console's AI tools could use, say, which a deployment
-# should take only when its operator asks.  Every compose invocation adds
+# should take only when its operator asks.  A whole room may opt in the
+# same way (the monitor, AUTOHEAL).  Every compose invocation adds
 # such a file only while VAR is on -- set in the environment (a
 # systemd/host.env pin is exported before anything runs), else in .env,
 # where generate-env.sh records it at each up.  On means any value but
@@ -325,16 +326,22 @@ check_docker_compose() {
 $COMPOSE_FILES
 _FILELIST
 
-    # The opt-in files switched on (OPT-IN COMPOSE FILES, above).  Read
-    # before this up regenerates .env, so a setting changed only in .env's
-    # source shows here one up late; run_compose itself reads it fresh.
-    while IFS= read -r _oi_path; do
-        [ -n "$_oi_path" ] || continue
+    # The opt-in files, on and off (OPT-IN COMPOSE FILES, above), so
+    # every command says what the deployment takes from the host beyond
+    # its defaults.  Read before this up regenerates .env, so a setting
+    # changed only in .env's source shows here one up late; run_compose
+    # itself reads it fresh.
+    _oi_on="$(_opt_in_files)"
+    for _oi_path in ./generated/*opt-in-*.yml; do
+        [ -f "$_oi_path" ] || continue
         _oi_var="${_oi_path##*opt-in-}"
-        log_info "  - ${GREEN}${_oi_path#./}${NC}  ${YELLOW}(opt-in: ${_oi_var%.yml} is on)${NC}"
-    done << _FILELIST
-$(_opt_in_files)
-_FILELIST
+        _oi_var="${_oi_var%.yml}"
+        if printf '%s\n' "$_oi_on" | grep -qxF "$_oi_path"; then
+            log_info "  - ${GREEN}${_oi_path#./}${NC}  ${YELLOW}(opt-in: ${_oi_var} is on)${NC}"
+        else
+            log_info "    ${_oi_path#./}  (opt-in: ${_oi_var} is off)"
+        fi
+    done
 }
 
 # =============================================================================
@@ -436,7 +443,7 @@ COMMANDS:
     ps                 Show running containers
     emacs              ${BASILISK_VOCAB_HELP_CMD_EMACS:-Step into the ready room (emacsclient)}
     pull               Pull missing images (use PULL_ALWAYS=1 to pull latest)
-    clean              Remove containers, networks, and images
+    clean              Remove this deployment's containers, network and volumes
     init               Initialize environment (.env setup via generate-env.sh)
     install-shell-functions  Write ${_sh_term}/${_sh_gui} helpers${_sh_aliases} to shell RC file(s)
     config             Show merged Docker Compose configuration
@@ -1557,10 +1564,17 @@ muster_crew() {
         /^BASILISK_MOD_[A-Z0-9_]*_SPECIES=/ { k=$1; sub(/_SPECIES$/,"",k); spec[k]=$2 }
         END { for (k in name) print name[k] "\t" spec[k] }' "$_mc_ledger" | sort)
     rm -f "$_mc_ledger"
+    # Only the rooms the compose files in force define: the ledger lists
+    # every room the articles know, an opt-in room (:opt-in) whose
+    # variable is off included, and that one is not aboard.
+    _mc_aboard="$(run_compose config --services 2>/dev/null | tr -d '\r')"
 
     log_info "${BASILISK_VOCAB_MUSTER_HEAD:-Mustering the crew (rooms are known by their keepers):}"
     while IFS='	' read -r _mc_room _mc_species; do
         [ -n "$_mc_room" ] || continue
+        if [ -n "$_mc_aboard" ] && ! printf '%s\n' "$_mc_aboard" | grep -qxF "$_mc_room"; then
+            continue
+        fi
         # The ledger species carries provenance (gornskew/gendl:devo-ccl);
         # the name pools key on bare repo:tag, so strip the home planet
         # the same way identity minting does.
@@ -1904,15 +1918,20 @@ _vs_sanitize() {
 _vs_probe() {
     _vp_san="$(_vs_sanitize "$1")"
     eval "_vp_cmd=\${_vs_probe_cmd_${_vp_san}:-}"
+    # HEALTHCHECK_PROBE_ONLY: a self-restarting healthcheck (a room
+    # with :restart-after in the articles) probes without counting the
+    # failure, so a slow start is never ended from here.  The test runs
+    # under sh -c whole, since a CMD-SHELL test is a script, not one
+    # command timeout(1) could run.
     if [ -n "$_vp_cmd" ]; then
-        docker exec "$1" sh -c \
-            "timeout -s KILL ${VALIDATE_PROBE_TIMEOUT:-5} $_vp_cmd" \
+        docker exec -e HEALTHCHECK_PROBE_ONLY=1 "$1" \
+            timeout -s KILL "${VALIDATE_PROBE_TIMEOUT:-5}" sh -c "$_vp_cmd" \
             > /dev/null 2>&1
         _vp_rc=$?
         [ "$_vp_rc" -eq 0 ] && return 0
         if [ "$_vp_rc" -eq 127 ]; then
             # timeout(1) missing in this container: retry bare.
-            docker exec "$1" sh -c "$_vp_cmd" > /dev/null 2>&1 && return 0
+            docker exec -e HEALTHCHECK_PROBE_ONLY=1 "$1" sh -c "$_vp_cmd" > /dev/null 2>&1 && return 0
         fi
     fi
     [ "$(docker inspect --format \
@@ -2236,7 +2255,7 @@ validate_services() {
                 ;;
         esac
     done
-    log_error "autoheal (if running) will keep retrying; investigate with: docker logs <name>"
+    log_error "a service whose healthcheck keeps failing restarts itself (and the monitor, when AUTOHEAL is on, restarts it); investigate with: docker logs <name>"
     return 1
 }
 
@@ -2306,16 +2325,21 @@ _PAIRS
     run_compose pull $_missing
 }
 
+# THIS deployment only (2026-12-04): its compose project's containers,
+# its network and the volumes it declared.  Images stay, since another
+# deployment on the host may run the same ones (and --rmi local would
+# take only images compose built, which Basalt builds none of); and
+# nothing host-wide runs -- `docker system prune' used to, reaching
+# every other deployment's stopped containers, networks and images.
 clean_all() {
-    log_warning "This will remove containers, networks, and unused images (including pulled ones)"
+    log_warning "This removes this deployment's containers, its network and its volumes, and nothing of any other deployment; images stay (docker image prune removes unused ones)"
     printf "Are you sure? (y/N): "
     read -r REPLY
     case "$REPLY" in
         [Yy]*)
             log_info "Cleaning up..."
-            run_compose down --rmi all --volumes --remove-orphans
+            run_compose down --rmi local --volumes --remove-orphans
             release_ship
-            docker system prune -f
             log_success "Cleanup complete"
             ;;
         *)
@@ -2411,7 +2435,14 @@ _rmax_term() {
 _rmax_gui() {
     _rg_call="$1"; shift
     _rmax_captain_aboard || { _rmax_no_captain "$_rg_call"; return 1; }
-    if [ -n "$DISPLAY" ] || [ -n "$WAYLAND_DISPLAY" ]; then
+    # A window needs the display's socket inside the console, which is
+    # mounted only while X11 is on; without it, the terminal.
+    if { [ -n "$DISPLAY" ] || [ -n "$WAYLAND_DISPLAY" ]; } && \
+       ! docker inspect --format '{{range .Mounts}}{{println .Destination}}{{end}}' \
+             "$(_rmax_captain)" 2>/dev/null | grep -qx /tmp/.X11-unix; then
+        printf '%s\n' "(the console has no display: X11 is off for this deployment; attaching in the terminal)" >&2
+        docker exec -it --detach-keys "ctrl-^" "$(_rmax_captain)" emacsclient -t "$@"
+    elif [ -n "$DISPLAY" ] || [ -n "$WAYLAND_DISPLAY" ]; then
         docker exec -i -e DISPLAY="$DISPLAY" -e WAYLAND_DISPLAY="$WAYLAND_DISPLAY" \
             --detach-keys "ctrl-^" "$(_rmax_captain)" emacsclient -c "$@" &
     else
@@ -2676,6 +2707,8 @@ show_skew_welcome() {
     printf "%b\n" "  \`${_ssw_gui}\`  ${BLUE}-- graphical emacsclient (opens new window)${NC}"
     if [ -n "$_ssw_web" ]; then
         printf "%b\n" "  http://localhost:${_ssw_web}  ${BLUE}-- ${BASILISK_VOCAB_HAIL_WEB_DESC:-the same console in a browser (ttyd)}${NC}"
+        # the login generate-env.sh made (user:password, never printed)
+        printf "%b\n" "    ${BLUE}(log in with the user:password in ${PROJECTS_DIR:-the projects directory}/.secrets/webterm-credential)${NC}"
     fi
     printf "%b\n" "  \`${_ssw_term} @<instance>\` ${BLUE}-- ${BASILISK_VOCAB_HAIL_INSTANCE_DESC:-reach another ship on this box}${NC}"
     # eskew/egskew are written only beside the yard's own calls
