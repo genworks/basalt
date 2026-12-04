@@ -164,14 +164,16 @@ flowchart TB
 | **the host** | the computer or VM: the base camp plus the mountain |
 | **the base camp** | the host outside Docker: its files, its display, its users and their tools; where the people stay (visitors and users; operators and agents on their way up) |
 | **the mountain** | everything in Docker: the engine and all its containers, networks and volumes |
-| **a cave** | one deployment: a compose stack and its network, up in the mountain, outfitted by its opt-ins |
+| **a cave** | one deployment: a compose stack and its own network, up in the mountain, outfitted by its opt-ins |
 
-Caves are meant to talk to each other freely; what keeps them apart
-is control, not traffic.  (Each cave has its own Docker network; a
-container joins another cave's with `docker network connect`.)  By default no cave holds the Docker socket, so none can
-control another cave's containers, and a cave reaches down into the
-base camp only through its projects directory and its ports on
-`127.0.0.1`.  Each opt-in that reaches further is named, with what it
+Inside a cave the services talk to each other freely, by hostname, on
+the cave's own network.  Between caves there is neither control nor
+traffic: no cave holds the Docker socket by default, so none can
+control another cave's containers, and no cave's containers can reach
+another's, by name or by address, since Docker keeps separate
+networks apart and the published ports bind to the base camp's
+`127.0.0.1`, which containers cannot reach.  A cave reaches down into
+the base camp only through its projects directory.  Each opt-in that reaches further is named, with what it
 grants, in README.md (*What a default deployment can touch*): the
 Docker socket (`AUTOHEAL`) is the controls of the whole mountain, and
 through it the base camp too; the X11 socket (`X11`) is the base

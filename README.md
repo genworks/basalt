@@ -81,7 +81,7 @@ empty, `0`, `false`, `no` or `off`:
 | `AI_CREDENTIALS=1` | the console reads and writes the AI tools' credential files in your home directory (*AI-tool credentials*, below) |
 | `X11=on` | the console mounts the base camp's X11 socket directory, so `grmacs` can open a window: a cave reaching down into the base camp's display. Any process in the console can then read the keystrokes and the screen of your desktop session and type into its windows |
 | `AUTOHEAL=on` | the monitor holds the Docker socket, the controls of the whole mountain, every cave on this host included. Through it the base camp is reached too, since a container started through the socket can mount the base camp's files as root: whoever controls the monitor's image controls the host (*The monitor*, below) |
-| `BIND_ADDRESS=0.0.0.0` | publishes the ports on every IPv4 address, to the network and beyond |
+| `BIND_ADDRESS=0.0.0.0` | publishes the ports on every IPv4 address, to the network and beyond, and to the containers of every other deployment on this host (through Docker's gateway addresses) |
 | `HOST_MCP_REFRESH=1` | `up` may repair entries in `~/.claude.json` that a moved clone left behind |
 
 To check what a deployment is given, with the settings in force:
@@ -164,7 +164,7 @@ Outside them it changes the host only in these ways:
 | `pull` | pull missing images (`PULL_ALWAYS=1` for latest) |
 | `config` | show the merged compose configuration |
 | `install-shell-functions` | (re)write the `rmacs`/`grmacs` helpers and add them to your shell's rc files |
-| `clean` | remove containers, networks, and images; asks first |
+| `clean` | remove this deployment's containers, network and volumes, and nothing of any other deployment (images stay); asks first |
 
 Variant switches (`--lite`, `--default`, `--tui`, `--gui`, `--full`)
 pick the console image variant for the invocation; the dev stack

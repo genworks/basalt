@@ -443,7 +443,7 @@ COMMANDS:
     ps                 Show running containers
     emacs              ${BASILISK_VOCAB_HELP_CMD_EMACS:-Step into the ready room (emacsclient)}
     pull               Pull missing images (use PULL_ALWAYS=1 to pull latest)
-    clean              Remove containers, networks, and images
+    clean              Remove this deployment's containers, network and volumes
     init               Initialize environment (.env setup via generate-env.sh)
     install-shell-functions  Write ${_sh_term}/${_sh_gui} helpers${_sh_aliases} to shell RC file(s)
     config             Show merged Docker Compose configuration
@@ -2325,16 +2325,21 @@ _PAIRS
     run_compose pull $_missing
 }
 
+# THIS deployment only (2026-12-04): its compose project's containers,
+# its network and the volumes it declared.  Images stay, since another
+# deployment on the host may run the same ones (and --rmi local would
+# take only images compose built, which Basalt builds none of); and
+# nothing host-wide runs -- `docker system prune' used to, reaching
+# every other deployment's stopped containers, networks and images.
 clean_all() {
-    log_warning "This will remove containers, networks, and unused images (including pulled ones)"
+    log_warning "This removes this deployment's containers, its network and its volumes, and nothing of any other deployment; images stay (docker image prune removes unused ones)"
     printf "Are you sure? (y/N): "
     read -r REPLY
     case "$REPLY" in
         [Yy]*)
             log_info "Cleaning up..."
-            run_compose down --rmi all --volumes --remove-orphans
+            run_compose down --rmi local --volumes --remove-orphans
             release_ship
-            docker system prune -f
             log_success "Cleanup complete"
             ;;
         *)

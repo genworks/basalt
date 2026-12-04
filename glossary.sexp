@@ -63,7 +63,7 @@
  (:host      "the host: the computer or VM, the base camp plus the mountain"
   :base-camp "the base camp: the host outside Docker -- its files, its display, its users and their tools; where the people stay (visitors and users, and operators and agents on their way up)"
   :mountain  "the mountain: everything in Docker -- the engine and all its containers, networks and volumes; the Docker socket is the controls of the whole mountain"
-  :cave      "a cave: one deployment, a compose stack and its network up in the mountain, self-contained and outfitted by its opt-ins; caves talk to each other freely, but none controls another or reaches down into the base camp unless an opt-in says so")
+  :cave      "a cave: one deployment, a compose stack and its network up in the mountain, self-contained and outfitted by its opt-ins; its services talk to each other freely on its own network, but a cave is isolated from every other cave, in control and in traffic, and reaches down into the base camp only as far as its opt-ins say")
 
  ;; Every string-valued key here emits as BASILISK_VOCAB_<KEY> in
  ;; generated/vocabulary.env, and the startup scripts read those in
